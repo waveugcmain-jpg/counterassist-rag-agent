@@ -15,6 +15,7 @@ import streamlit as st
 
 import config
 import dcs
+import ratelimit as rl
 import ui_style as ui
 from agent import CounterAgent, parse_answer
 
@@ -22,6 +23,11 @@ st.set_page_config(page_title="CounterAssist | SkyBharat", page_icon="🧳", lay
                    initial_sidebar_state="expanded")
 st.markdown(ui.CSS, unsafe_allow_html=True)
 ROOT = config.ROOT
+
+
+@st.cache_resource
+def _budget() -> rl.GlobalBudget:
+    return rl.GlobalBudget()  # shared by every visitor of this server process
 
 
 def _kb_fingerprint() -> str:
@@ -105,27 +111,33 @@ def render_result(r, applied: str = ""):
 
     if p["verdict"]:
         cls, tag = ui.VERDICT_STYLE.get(p["verdict"], ("v-blue", p["verdict"]))
-        st.markdown(ui.banner(cls, tag, ui.md_with_cites(p["headline"])), unsafe_allow_html=True)
-        for title, body in p["sections"]:
-            key = title.lower()
-            if key.startswith("tell the passenger"):
-                st.markdown(f'<div class="ca-say"><b>💬 SAY TO THE PASSENGER</b>{ui.md_with_cites(body.strip(chr(34)))}</div>',
+        st.markdown(ui.verdict(cls, tag, ui.md_with_cites(p["headline"])), unsafe_allow_html=True)
+        secs = {t.lower(): (t, body) for t, body in p["sections"]}
+        loose = [body for t, body in p["sections"] if not t]
+        if loose:
+            st.markdown(ui.section_card("answer", "≡", "Answer", "\n".join(loose)), unsafe_allow_html=True)
+        if "answer" in secs:
+            st.markdown(ui.section_card("answer", "✓", *secs["answer"]), unsafe_allow_html=True)
+        pair = [k for k in ("counter steps", "fees & limits") if k in secs]
+        if pair:
+            cols = st.columns(len(pair), gap="small")
+            for col, k in zip(cols, pair):
+                col.markdown(ui.section_card(ui.SECTION_CLASS[k], SECTION_ICON.get(k, "•"), *secs[k]), unsafe_allow_html=True)
+        if "next steps" in secs:
+            st.markdown(ui.section_card("next", SECTION_ICON.get("next steps", "→"), *secs["next steps"]), unsafe_allow_html=True)
+        for k, (t, body) in secs.items():
+            if k.startswith("tell the passenger"):
+                st.markdown(f'<div class="ca-say"><b>💬 SAY TO THE PASSENGER</b>{ui.md_with_cites(body.strip().strip(chr(34)))}</div>',
                             unsafe_allow_html=True)
-                continue
-            if not title:
-                st.markdown(ui.md_with_cites(body), unsafe_allow_html=True)
-                continue
-            cls_ = ui.SECTION_CLASS.get(key, "")
-            st.markdown(f'<div class="ca-sec {cls_}"><div class="t">{SECTION_ICON.get(key, "•")} {html.escape(title)}</div></div>',
-                        unsafe_allow_html=True)
-            st.markdown(ui.md_with_cites(body), unsafe_allow_html=True)
+            elif k not in ("answer", "counter steps", "fees & limits", "next steps"):
+                st.markdown(ui.section_card("", "•", t, body), unsafe_allow_html=True)
     else:
         cls, tag, det = ui.KIND_STYLE.get(r.kind, ("v-blue", "ANSWER", ""))
         text = r.text.replace("**", "")
         first, _, rest = text.partition("\n")
-        st.markdown(ui.banner(cls, tag, ui.md_with_cites(first), det), unsafe_allow_html=True)
+        st.markdown(ui.verdict(cls, tag, ui.md_with_cites(first), det), unsafe_allow_html=True)
         if rest.strip():
-            st.markdown(ui.md_with_cites(rest.strip()), unsafe_allow_html=True)
+            st.markdown(f'<div class="ca-sec">{ui.md_block(rest)}</div>', unsafe_allow_html=True)
 
     if r.ticket:
         t = r.ticket
@@ -173,25 +185,35 @@ def booking_card(b: dcs.Booking):
     allow = f"{b.allowance_kg} kg" if b.allowance_kg is not None else "-"
     excess = (f'<span style="color:#b45309">{b.excess_kg:g} kg · Rs. {b.excess_charge_rs():,}</span>' if b.excess_kg > 0
               else '<span style="color:#047857">None</span>')
+    dur = f"{f.std:%H:%M}"
     st.markdown(f"""
-<div class="ca-card">
-  <h4>Passenger · PNR {html.escape(b.pnr)}</h4>
-  <div style="font-weight:700;font-size:1.02rem;color:#0f172a">{html.escape(b.passenger_name)}
-     <span class="ca-muted">· {b.pax_type}{f' · age {b.age}' if b.age is not None else ''}</span></div>
-  <div class="ca-route" style="margin:6px 0 2px 0">{f.origin} → {f.destination}</div>
-  <div class="ca-muted" style="margin-bottom:10px">{f.flight_no} · {f.aircraft} · departs {f.std:%H:%M}</div>
+<div class="ca-pass">
+ <div class="top">
+  <div class="hd"><div class="air"><i></i>SkyBharat Airways</div><span class="ca-pill">PNR {html.escape(b.pnr)}</span></div>
+  <div class="legs">
+    <div><div class="code">{f.origin}</div><div class="ca-muted">Departs {dur}</div></div>
+    <div class="mid">{f.flight_no}<div class="ln"><span>✈</span></div>{html.escape(f.aircraft)}</div>
+    <div style="text-align:right"><div class="code">{f.destination}</div><div class="ca-muted">Gate {html.escape(f.gate)}</div></div>
+  </div>
+ </div>
+ <div class="tear"></div>
+ <div class="bot">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px">
+    <div><div class="ca-muted">Passenger</div><div class="name">{html.escape(b.passenger_name)}</div>
+      <div class="ca-muted">{b.pax_type}{f' · age {b.age}' if b.age is not None else ''}</div></div>
+    <div style="text-align:right"><div class="ca-muted">Seat</div><div class="name">{html.escape(b.seat)}</div></div>
+  </div>
   <div class="ca-kv">
     <div><div class="k">Fare family</div><div class="v">{html.escape(b.fare_family)}</div></div>
-    <div><div class="k">Seat</div><div class="v">{html.escape(b.seat)}</div></div>
-    <div><div class="k">Gate</div><div class="v">{html.escape(f.gate)}</div></div>
     <div><div class="k">Counter</div><div class="v">{html.escape(f.counter)}</div></div>
     <div><div class="k">Free allowance</div><div class="v">{allow}</div></div>
     <div><div class="k">Bags presented</div><div class="v">{b.bags_declared} · {b.bag_weight_kg:g} kg</div></div>
     <div><div class="k">Excess (calc.)</div><div class="v">{excess}</div></div>
     <div><div class="k">ID shown</div><div class="v">{html.escape(b.id_type)}</div></div>
   </div>
-  <div style="margin-top:10px"><div class="ca-kv"><div class="k">Special service requests</div></div>{ssr}</div>
+  <div style="margin-top:10px"><div class="ca-muted" style="margin-bottom:3px">Special service requests</div>{ssr}</div>
   {f'<div class="ca-muted" style="margin-top:8px">📝 {html.escape(b.notes)}</div>' if b.notes else ''}
+ </div>
 </div>""", unsafe_allow_html=True)
 
 
@@ -221,7 +243,7 @@ def quick_actions(b: dcs.Booking) -> list[str]:
 
 
 def passenger_panel():
-    st.markdown('<div class="ca-card"><h4>🔎 Passenger lookup</h4><div class="ca-muted">PNR, flight number, '
+    st.markdown('<div class="ca-card"><h4>Passenger lookup <span class="ca-pill">DCS</span></h4><div class="ca-muted">PNR, flight number, '
                 'or scan / paste the boarding-pass barcode. Connected to: '
                 f'<b>{html.escape(_provider().name)}</b></div></div>', unsafe_allow_html=True)
     with st.form("lookup", clear_on_submit=False, border=False):
@@ -285,6 +307,16 @@ def passenger_panel():
                 st.rerun()
 
 
+def credit_card():
+    used, left = st.session_state.get("rl_used", 0), _budget().remaining()
+    st.markdown(f'''<div class="ca-card"><h4>Credit guard <span class="ca-pill">Live</span></h4>
+{ui.gauge(used / rl.SESSION_MAX, f"{rl.SESSION_MAX - used}", "questions left this session")}
+<div class="ca-row"><span>Daily demo budget</span><b>{left} / {rl.DAILY_MAX}</b></div>
+<div class="ca-bar"><div style="width:{100 * left / max(rl.DAILY_MAX, 1):.0f}%"></div></div>
+<div class="ca-muted">Repeat questions are served from cache at no cost · {rl.COOLDOWN_S:g}s cooldown</div></div>''',
+                unsafe_allow_html=True)
+
+
 # ====================================================================== pages
 def page_console():
     st.markdown(ui.topbar("CounterAssist · Check-in Counter Console",
@@ -300,12 +332,13 @@ def page_console():
     main, side = st.columns([2.15, 1], gap="large")
     with side:
         passenger_panel()
+        credit_card()
 
     with main:
         b = st.session_state.get("booking")
         turns = st.session_state.turns
         if not turns:
-            st.markdown('<div class="ca-empty"><div class="big">How can I help at the counter?</div>'
+            st.markdown('<div class="ca-empty"><div class="ic">✈</div><div class="big">How can I help at the counter?</div>'
                         'Ask about baggage, pets, special assistance, ID rules or check-in procedure. '
                         'Load a passenger on the right and answers are applied to their booking.</div>',
                         unsafe_allow_html=True)
@@ -332,6 +365,23 @@ def page_console():
         question = question or st.session_state.pop("pending", None)
         if question:
             ctx, applied = (b.llm_context(), f"{b.pnr} · {b.fare_family}") if b else ("", "")
+            prev = turns[-1][0] if turns else ""
+            key = rl.cache_key(question, ctx + "||" + prev)
+            cached = _budget().get(key)
+            block = None if cached else rl.check(st.session_state, _budget(), question)
+            if block:
+                with live:
+                    st.markdown(ui.banner("v-amber", "LIMIT", html.escape(block),
+                                          "Credit guard: repeated questions are answered from cache for free."),
+                                unsafe_allow_html=True)
+                st.stop()
+            if cached:  # identical question already answered: serve free, no API call
+                agent.history.append((question, cached.text))
+                st.session_state.turns.append((question, cached, applied))
+                st.session_state.turns = st.session_state.turns[-20:]
+                st.rerun()
+            _budget().take()
+            rl.record(st.session_state)
             with live:
                 with st.chat_message("user", avatar="🧑‍💼"):
                     st.markdown(question)
@@ -340,8 +390,11 @@ def page_console():
                         try:
                             result = agent.ask(question, ctx)
                         except Exception as e:
+                            _budget().refund()
                             st.error(f"LLM call failed: {e}\n\n[{config.key_diagnostic()}]")
                             st.stop()
+            if result.kind != "error" and not result.ticket:  # tickets must be raised every time
+                _budget().put(key, result)
             st.session_state.turns.append((question, result, applied))
             st.session_state.turns = st.session_state.turns[-20:]
             st.rerun()
@@ -569,31 +622,47 @@ def page_demo():
 
 
 # ====================================================================== navigation
-CONSOLE = st.Page(page_console, title="Counter Console", icon="🛫", default=True)
+CONSOLE = st.Page(page_console, title="Counter Console", icon=":material/flight_takeoff:", default=True)
 nav = st.navigation({
-    "Agent": [CONSOLE, st.Page(page_tickets, title="Supervisor Tickets", icon="🎫"),
-              st.Page(page_integrations, title="System Integration", icon="🔌")],
-    "Project report": [st.Page(page_overview, title="Problem & Business Case", icon="📌"),
-                       st.Page(page_maps, title="Process Maps", icon="🗺️"),
-                       st.Page(page_design, title="Agent Design", icon="🧩"),
-                       st.Page(page_arch, title="Architecture & Prompts", icon="🏗️"),
-                       st.Page(page_kb, title="Knowledge Base", icon="📚"),
-                       st.Page(page_eval, title="Evaluation", icon="🧪"),
-                       st.Page(page_demo, title="Demo Script", icon="🎬")],
+    "Agent": [CONSOLE, st.Page(page_tickets, title="Supervisor Tickets", icon=":material/confirmation_number:"),
+              st.Page(page_integrations, title="System Integration", icon=":material/hub:")],
+    "Project report": [st.Page(page_overview, title="Problem & Business Case", icon=":material/insights:"),
+                       st.Page(page_maps, title="Process Maps", icon=":material/account_tree:"),
+                       st.Page(page_design, title="Agent Design", icon=":material/smart_toy:"),
+                       st.Page(page_arch, title="Architecture & Prompts", icon=":material/architecture:"),
+                       st.Page(page_kb, title="Knowledge Base", icon=":material/menu_book:"),
+                       st.Page(page_eval, title="Evaluation", icon=":material/fact_check:"),
+                       st.Page(page_demo, title="Demo Script", icon=":material/slideshow:")],
 })
 
+st.logo(str(ROOT / "assets" / "logo.svg"), size="large", icon_image=str(ROOT / "assets" / "icon.svg"))
+
 with st.sidebar:
-    st.markdown("### 🧳 CounterAssist")
-    st.caption("SkyBharat Airways · ground staff assistant · synthetic demo data")
-    if st.button("New session (clear memory)", use_container_width=True):
+    turns_ = st.session_state.get("turns", [])
+    n_t = sum(1 for t in turns_ if t[1].ticket)
+    st.markdown(f"""
+<div class="sb-card">
+  <div class="sb-user"><div class="av">GS</div>
+    <div><div class="nm">Counter Agent</div><div class="rl">DEL T3 · Domestic check-in</div></div>
+    <span class="dot"></span></div>
+  <div class="sb-stats">
+    <div><b>{len(turns_)}</b><span>Questions</span></div>
+    <div><b>{n_t}</b><span>Tickets</span></div>
+    <div><b>{rl.SESSION_MAX - st.session_state.get("rl_used", 0)}</b><span>Left</span></div>
+  </div>
+</div>""", unsafe_allow_html=True)
+    if st.button("＋  New session", use_container_width=True, type="primary"):
         for k in ("agent", "turns", "booking", "flight_view", "scan"):
             st.session_state.pop(k, None)
         st.rerun()
-    n_t = sum(1 for t in st.session_state.get("turns", []) if t[1].ticket)
-    st.caption(f"Tickets this session: {n_t}")
-    with st.expander("System"):
-        st.caption(f"Model: {config.LLM_PROVIDER}:{config.LLM_MODEL}  \nEmbeddings: {config.EMBED_MODEL}  \n"
-                   f"Top-k {config.TOP_K} · threshold {config.SIMILARITY_THRESHOLD}  \n"
-                   f"Memory: last {config.MEMORY_TURNS} turns (session only)  \nDCS: {_provider().name}")
+    st.markdown(f"""
+<div class="sb-sys">
+  <div class="h">System</div>
+  <div class="r"><span>Model</span><b>{config.LLM_MODEL}</b></div>
+  <div class="r"><span>Retrieval</span><b>top-{config.TOP_K} · ≥{config.SIMILARITY_THRESHOLD}</b></div>
+  <div class="r"><span>Memory</span><b>{config.MEMORY_TURNS} turns · session</b></div>
+  <div class="r"><span>DCS</span><b>{html.escape(_provider().name.split(" (")[0])}</b></div>
+  <div class="ft">Synthetic demo data · no real passengers</div>
+</div>""", unsafe_allow_html=True)
 
 nav.run()

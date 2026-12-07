@@ -282,7 +282,8 @@ def get_llm():
     from langchain.chat_models import init_chat_model
 
     return init_chat_model(config.LLM_MODEL, model_provider=config.LLM_PROVIDER,
-                           max_tokens=config.LLM_MAX_TOKENS)
+                           max_tokens=config.LLM_MAX_TOKENS,
+                           thinking={"type": "disabled"})  # Haiku 5.5 thinks by default; it ate the token budget
 
 
 def _text(msg: AIMessage) -> str:
