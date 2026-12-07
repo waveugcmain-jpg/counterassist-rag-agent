@@ -5,6 +5,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
+
+# Airport runs on IST. Cloud servers default to UTC, so pin the process clock (Linux/macOS only).
+os.environ.setdefault("TZ", "Asia/Kolkata")
+try:
+    import time as _time
+    _time.tzset()
+except AttributeError:  # Windows: local clock is already the machine's zone
+    pass
 load_dotenv(ROOT / ".env")
 
 # Streamlit Cloud: copy secrets into env, stripping stray whitespace/quotes from pasting.
