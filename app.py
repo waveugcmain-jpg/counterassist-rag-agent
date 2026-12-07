@@ -31,13 +31,27 @@ def _warm():
     if not list(config.KB_DIR.glob("*.pdf")):
         import runpy
         runpy.run_path(str(config.ROOT / "kb_builder" / "make_synthetic_kb.py"), run_name="__main__")
+    # Fingerprint the PDFs so a redeploy with changed policies re-indexes instead of serving stale chunks.
+    import hashlib
+    h = hashlib.sha256()
+    for pdf in sorted(config.KB_DIR.glob("*.pdf")):
+        h.update(pdf.name.encode()); h.update(pdf.read_bytes())
+    fp, fp_file = h.hexdigest(), config.CHROMA_DIR / "kb_fingerprint.txt"
     try:
-        empty = get_vectorstore()._collection.count() == 0
+        store = get_vectorstore()
+        stale = store._collection.count() == 0 or not fp_file.exists() or fp_file.read_text() != fp
     except Exception:
-        empty = True
-    if empty:
+        store, stale = None, True
+    if stale:
         import ingest
+        if store is not None:
+            try:
+                store.delete_collection()
+            except Exception:
+                pass
         ingest.main(rebuild=False)
+        config.CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+        fp_file.write_text(fp)
     return True
 
 
