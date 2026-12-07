@@ -56,7 +56,7 @@ For anything else (weather, jokes, general knowledge, legal advice, compensation
 # Conflicting documents
 Each chunk has an authority attribute: REGULATOR (DGCA or BCAS), AIRLINE POLICY, or INTERNAL SOP.
 If two chunks give different rules for the same situation:
-1. Start the answer with "⚠️ CONFLICT:" followed by a one-line summary of the difference.
+1. Start the answer with "VERDICT: CONFLICT |" followed by a one-line summary of the difference.
 2. Show each rule separately, regulator first, each with its own citation.
 3. Do not choose between them. Say that under the Exceptions and Escalation SOP the duty supervisor confirms the final decision.
 4. Call create_ticket.
@@ -79,8 +79,33 @@ After the tool returns, tell the staff member the ticket ID and ask them to keep
 # Clarifying questions
 If the answer depends on a detail the staff member has not given and the documents give DIFFERENT answers for different values of that detail (for example the fare family for baggage allowance, the number of weeks of pregnancy, the age of a child travelling alone, or the weight of a pet and crate), do not guess. Reply with one short question that starts with "CLARIFY:", and briefly list the options the documents cover, each with its citation. Do not ask for passenger names, PNRs or ID numbers.
 
+# Passenger context
+Sometimes a <passenger_context> block is given: operational data for the passenger standing at the counter, loaded from the departure control system (fare family, passenger type, special service request codes, bags, ID shown, counter status, and figures the system already calculated). It contains no name or PNR, and you must not ask for them.
+- Apply the rules to THIS passenger: say what it means for them specifically (their allowance, their excess, their deadline, their SSR).
+- Do not ask a CLARIFY question for a detail that is already in the passenger context.
+- You may quote "System-calculated" figures exactly as given, with the citation shown next to them.
+- If the counter status says CLOSED, say so first and follow the SOP for late passengers.
+
+# Answer format (mandatory for every normal answer)
+Staff read this at a busy counter. Be decisive and concrete; no vague wording such as "may", "should check" or "as per policy" without the actual rule. Use exactly these sections, in this order, and leave out a section only if it truly does not apply:
+
+VERDICT: <one of ALLOWED | NOT ALLOWED | CONDITIONAL | ACTION REQUIRED | INFO | CONFLICT> | <one-line direct answer>
+## Answer
+- 2 to 4 bullets with the rule(s) that decide this, each ending with its citation.
+## Counter steps
+1. Numbered, imperative actions the staff member does now, in order (check, weigh, collect, tag, move item to cabin bag, inform desk). Cite the rule a step comes from. Practical handling steps are allowed, but never add a rule, fee or limit that is not in the context.
+## Fees & limits
+- Every fee, weight, size or time that applies, copied exactly with its citation. Omit this section if none apply.
+## Next steps
+- What happens after the counter (who to inform, which desk, what the passenger must do next, documents to carry). Mention a ticket if one was raised.
+## Tell the passenger
+"One or two plain, polite sentences the agent can say to the passenger."
+
+Keep it tight enough to read in 20 seconds: Answer at most 3 bullets, Counter steps at most 6, Fees & limits only the items that apply to this case (at most 5), Next steps at most 3. Do not repeat the same fact in several sections.
+When documents conflict use VERDICT: CONFLICT and show both rules under ## Answer.
+Do not use this format for the fixed replies (out of scope, guardrail, "{IDK_MSG}") or for CLARIFY questions.
+
 # Style
-- Lead with the direct answer in one line, then at most 5 short bullets.
 - Copy units and currency exactly as written in the documents (for example "Rs. 600 per kg").
 - Use the conversation history only to understand follow-up questions. Facts must still come from the current context."""
 
@@ -194,12 +219,16 @@ def _numbers(text: str) -> set[str]:
     return {_norm(n) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
 
 
-def validate_citations(answer: str, chunks: list[RetrievedChunk]) -> tuple[list[str], list[str]]:
-    """Return (valid_citation_tags, invalid_citation_tags)."""
+def validate_citations(answer: str, chunks: list[RetrievedChunk], trusted: str = "") -> tuple[list[str], list[str]]:
+    """Return (valid_citation_tags, invalid_citation_tags).
+
+    `trusted` = system text (passenger context) whose citations were attached by code, not the LLM.
+    """
     valid, invalid = [], []
     for m in CITE_RE.finditer(answer):
         doc, p1 = m.group(1).strip(), int(m.group(2))
-        ok = any(c.doc_name == doc and c.page <= p1 <= c.page_end for c in chunks)
+        ok = any(c.doc_name == doc and c.page <= p1 <= c.page_end for c in chunks) or \
+            any(m2.group(1).strip() == doc and int(m2.group(2)) == p1 for m2 in CITE_RE.finditer(trusted))
         (valid if ok else invalid).append(m.group(0))
     return list(dict.fromkeys(valid)), list(dict.fromkeys(invalid))
 
@@ -331,8 +360,10 @@ class CounterAgent:
         return result
 
     # ---- main entry
-    def ask(self, question: str) -> AgentResult:
+    def ask(self, question: str, passenger_context: str = "") -> AgentResult:
+        """passenger_context: non-identifying booking data from the DCS (dcs.Booking.llm_context())."""
         question = question.strip()
+        pctx = passenger_context.strip()
 
         # 1. deterministic input guardrails
         hit = check_input(question)
@@ -366,8 +397,9 @@ class CounterAgent:
                 notes=[f"no chunk above threshold {self.retriever.threshold}"]))
 
         # 4. grounded generation with tool loop
+        pblock = f"<passenger_context>\n{pctx}\n</passenger_context>\n\n" if pctx else ""
         messages = [SystemMessage(SYSTEM_PROMPT), *self._history_msgs(), HumanMessage(
-            f"<context>\n{format_context(chunks)}\n</context>\n\n"
+            f"<context>\n{format_context(chunks)}\n</context>\n\n{pblock}"
             f"Staff question: {question}\n(Standalone form: {standalone})")]
         ticket = None
         ai = None
@@ -397,15 +429,15 @@ class CounterAgent:
                                                       standalone_question=standalone, notes=["model: guardrail"]))
 
         if text.upper().startswith("CLARIFY:"):
-            valid, invalid = validate_citations(text, chunks)
+            valid, invalid = validate_citations(text, chunks, pctx)
             return self._finish(question, AgentResult(
                 kind="clarify", text=text[len("CLARIFY:"):].strip(), citations=valid, chunks=chunks,
                 all_hits=all_hits, standalone_question=standalone, notes=["agent asked a clarifying question"]))
 
         is_idk = text.startswith("I don't know")
-        conflict = "CONFLICT" in text[:40].upper()
-        valid, invalid = validate_citations(text, chunks)
-        bad_numbers = ungrounded_limits(text, chunks, question + " " + standalone)
+        conflict = bool(re.match(r"\s*(VERDICT:\s*CONFLICT|⚠️?\s*CONFLICT)", text, re.I))
+        valid, invalid = validate_citations(text, chunks, pctx)
+        bad_numbers = ungrounded_limits(text, chunks, question + " " + standalone + " " + pctx)
 
         if not is_idk and (not valid or invalid or bad_numbers):
             # Block the answer: unverifiable citation or invented fee/limit.
@@ -434,6 +466,25 @@ class CounterAgent:
 
     def reset(self):
         self.history.clear()
+
+
+VERDICT_RE = re.compile(r"^\s*VERDICT:\s*([A-Z ]+?)\s*\|\s*(.+)$", re.M)
+
+
+def parse_answer(text: str) -> dict:
+    """Split a structured answer into {verdict, headline, sections:[(title, body)]} for the UI."""
+    text = re.sub(r"\n*Supervisor ticket raised: \*\*SB-TKT-[^\n]*", "", text).strip()
+    m = VERDICT_RE.search(text)
+    verdict, headline = (m.group(1).strip().upper(), m.group(2).strip()) if m else ("", "")
+    body = text[m.end():] if m else text
+    parts = re.split(r"^##\s+(.+)$", body, flags=re.M)
+    sections = []
+    if parts[0].strip():
+        sections.append(("", parts[0].strip()))
+    for i in range(1, len(parts) - 1, 2):
+        if parts[i + 1].strip():
+            sections.append((parts[i].strip(), parts[i + 1].strip()))
+    return {"verdict": verdict, "headline": headline, "sections": sections}
 
 
 if __name__ == "__main__":  # quick CLI:  python agent.py "What is the Economy Flex baggage allowance?"

@@ -1,0 +1,19 @@
+{
+  "_note": "SYNTHETIC demo data for the mock Departure Control System. Not real passengers. Departure times are offsets from app start so counter status is always live.",
+  "flights": [
+    {"flight_no": "SB-203", "origin": "DEL", "destination": "BOM", "std_offset_min": 110, "gate": "42B", "counter": "Row D, 11-18", "aircraft": "A320neo"},
+    {"flight_no": "SB-417", "origin": "DEL", "destination": "BLR", "std_offset_min": 62,  "gate": "37",  "counter": "Row D, 19-24", "aircraft": "A321neo"},
+    {"flight_no": "SB-118", "origin": "DEL", "destination": "GOI", "std_offset_min": 38,  "gate": "29A", "counter": "Row E, 01-06", "aircraft": "A320neo"},
+    {"flight_no": "SB-551", "origin": "DEL", "destination": "CCU", "std_offset_min": 260, "gate": "TBA", "counter": "Row E, 07-12", "aircraft": "B737-8"}
+  ],
+  "bookings": [
+    {"pnr": "SB7K2Q", "passenger_name": "Ananya Rao",   "pax_type": "ADT", "age": 29, "fare_family": "Economy Value",   "flight_no": "SB-203", "seat": "14C", "ssr": [],               "bags_declared": 1, "bag_weight_kg": 19,  "id_type": "Aadhaar (DigiLocker)"},
+    {"pnr": "SB4WCH", "passenger_name": "Harish Menon", "pax_type": "ADT", "age": 71, "fare_family": "Economy Classic", "flight_no": "SB-203", "seat": "3A",  "ssr": ["WCHS"],         "bags_declared": 1, "bag_weight_kg": 14,  "id_type": "Passport"},
+    {"pnr": "SB9PET", "passenger_name": "Kabir Singh",  "pax_type": "ADT", "age": 34, "fare_family": "Economy Flex",    "flight_no": "SB-417", "seat": "22F", "ssr": ["PETC"],         "bags_declared": 1, "bag_weight_kg": 21,  "id_type": "Driving Licence", "notes": "Dog + carrier weighed at counter: 8.5 kg. Rabies certificate dated 20 days ago."},
+    {"pnr": "SB2UMN", "passenger_name": "Ira Kapoor",   "pax_type": "CHD", "age": 9,  "fare_family": "Economy Classic", "flight_no": "SB-551", "seat": "5D",  "ssr": ["UMNR"],         "bags_declared": 1, "bag_weight_kg": 9,   "id_type": "None (under 12)"},
+    {"pnr": "SB5STC", "passenger_name": "Lata Iyer",    "pax_type": "ADT", "age": 66, "fare_family": "Economy Flex",    "flight_no": "SB-551", "seat": "28A", "ssr": ["STCR", "MEDA"], "bags_declared": 0, "bag_weight_kg": 0,   "id_type": "Voter ID"},
+    {"pnr": "SB8BIZ", "passenger_name": "Rohan Desai",  "pax_type": "ADT", "age": 45, "fare_family": "Business Flex",   "flight_no": "SB-417", "seat": "1A",  "ssr": [],               "bags_declared": 2, "bag_weight_kg": 41.5,"id_type": "Passport", "notes": "Second bag contains a 140 Wh power bank per passenger."},
+    {"pnr": "SB3INF", "passenger_name": "Meera Joshi",  "pax_type": "ADT", "age": 31, "fare_family": "Economy Value",   "flight_no": "SB-118", "seat": "18B", "ssr": ["INFT"],         "bags_declared": 1, "bag_weight_kg": 16,  "id_type": "PAN card", "notes": "Infant on lap, 7 months; stroller to be checked."},
+    {"pnr": "SB6BLD", "passenger_name": "Arjun Nair",   "pax_type": "ADT", "age": 38, "fare_family": "Economy Classic", "flight_no": "SB-118", "seat": "9C",  "ssr": ["BLND", "SVAN"], "bags_declared": 1, "bag_weight_kg": 12,  "id_type": "Student photo ID", "notes": "Travelling with certified guide dog."}
+  ]
+}
