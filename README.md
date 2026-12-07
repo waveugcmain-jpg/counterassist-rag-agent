@@ -61,7 +61,7 @@ macOS/Linux: use `python3 -m venv .venv && source .venv/bin/activate`, the rest 
 ### Choosing the LLM (`.env`)
 | Provider | `LLM_PROVIDER` | Example `LLM_MODEL` | Key variable |
 |---|---|---|---|
-| Anthropic (default) | `anthropic` | `claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+| Anthropic (default) | `anthropic` | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
 | OpenAI | `openai` | `gpt-4o-mini` | `OPENAI_API_KEY` |
 | Google | `google_genai` | `gemini-2.0-flash` | `GOOGLE_API_KEY` |
 | Groq | `groq` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |

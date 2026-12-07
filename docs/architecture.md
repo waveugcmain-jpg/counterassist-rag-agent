@@ -35,7 +35,7 @@ Answer + citations + ticket ID + expandable "Retrieved chunks" panel (scores, au
 | Framework | LangChain (core, text-splitters, chroma, `init_chat_model`, `@tool`) | One env var swaps the LLM provider; standard tool-calling interface |
 | Vector DB | Chroma, local, persistent, cosine space | Zero setup; cosine gives a 0-1 relevance score usable as a threshold |
 | Embeddings | `BAAI/bge-small-en-v1.5` via FastEmbed (ONNX, CPU) | Free, no API key, good retrieval quality for its size, ~70 MB |
-| LLM | Configurable (`LLM_PROVIDER`, `LLM_MODEL`); default `anthropic:claude-sonnet-5-5` | Requirement: model configurable by env var |
+| LLM | Configurable (`LLM_PROVIDER`, `LLM_MODEL`); default `anthropic:claude-haiku-5-5` | Requirement: model configurable by env var |
 | Chunking | 650 tokens, 100 overlap, recursive splitter (paragraph > line > sentence) | See below |
 | Guardrails | Layered: regex pre-filter, prompt rules, Python post-validation | Prompt-only guardrails are bypassable; rules that must never fail are enforced in code |
 | Handoff | Real LangChain tool `create_ticket` + code-enforced fallback | The model decides on exceptions; code guarantees tickets on conflict / no evidence |
