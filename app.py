@@ -24,20 +24,26 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 ROOT = config.ROOT
 
 
-@st.cache_resource(show_spinner="Preparing knowledge base (first start builds the index, ~1 min)...")
-def _warm():
-    # shared, read-only resources; the agent itself is per-session.
-    from rag import get_embeddings, get_vectorstore
-    get_embeddings()
-    if not list(config.KB_DIR.glob("*.pdf")):
-        import runpy
-        runpy.run_path(str(config.ROOT / "kb_builder" / "make_synthetic_kb.py"), run_name="__main__")
-    # Fingerprint the PDFs so a redeploy with changed policies re-indexes instead of serving stale chunks.
+def _kb_fingerprint() -> str:
     import hashlib
     h = hashlib.sha256()
     for pdf in sorted(config.KB_DIR.glob("*.pdf")):
         h.update(pdf.name.encode()); h.update(pdf.read_bytes())
-    fp, fp_file = h.hexdigest(), config.CHROMA_DIR / "kb_fingerprint.txt"
+    return h.hexdigest()
+
+
+def _warm():
+    if not list(config.KB_DIR.glob("*.pdf")):
+        import runpy
+        runpy.run_path(str(config.ROOT / "kb_builder" / "make_synthetic_kb.py"), run_name="__main__")
+    return _warm_index(_kb_fingerprint())  # cache key = PDF fingerprint, so changed policies re-index
+
+
+@st.cache_resource(show_spinner="Preparing knowledge base (first start builds the index, ~1 min)...")
+def _warm_index(fp: str):
+    from rag import get_embeddings, get_vectorstore
+    get_embeddings()
+    fp_file = config.CHROMA_DIR / "kb_fingerprint.txt"
     try:
         store = get_vectorstore()
         stale = store._collection.count() == 0 or not fp_file.exists() or fp_file.read_text() != fp
