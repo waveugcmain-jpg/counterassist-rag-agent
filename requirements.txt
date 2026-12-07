@@ -1,0 +1,21 @@
+# --- Core RAG stack ---
+langchain>=0.3
+langchain-core>=0.3
+langchain-text-splitters>=0.3
+langchain-chroma>=0.2
+chromadb>=0.5
+fastembed>=0.4          # local ONNX embeddings (BAAI/bge-small-en-v1.5), no API key needed
+pypdf>=4.0
+tiktoken>=0.7           # token counting for the 500-800 token chunk sizes
+
+# --- LLM providers (install all; pick one with LLM_PROVIDER in .env) ---
+langchain-anthropic>=0.3
+langchain-openai>=0.2
+langchain-google-genai>=2.0
+langchain-groq>=0.2
+
+# --- App, utilities ---
+streamlit>=1.38
+python-dotenv>=1.0
+pandas>=2.0
+reportlab>=4.0          # only used to generate the synthetic KB PDFs
