@@ -80,7 +80,7 @@ CANVAS = [
     ("Acceptance criteria", "; ".join(ACCEPTANCE)),
     ("Human handoff: when", "Documents conflict; nothing relevant retrieved; passenger case is an exception (invalid docs, name mismatch, non-compliant pet, medical doubt, fee waiver); answer fails validation; staff asks for a supervisor."),
     ("Human handoff: to whom & how", "create_ticket to one of 4 queues (Duty Supervisor - Check-in, Special Assistance Desk, Pet and Cargo Desk, Security and ID Desk) with issue, question and sources checked; ticket ID shown to staff; supervisor SLA 10 min (SOP)."),
-    ("Memory / Context", "Last 5 question/answer turns in RAM for this browser session only (used to rewrite follow-ups). Nothing stored across sessions; tickets hold no passenger PII."),
+    ("Memory / Context", "Last 5 question/answer turns in RAM for this browser session only (used to rewrite follow-ups). Across sessions it keeps only supervisor precedents: rulings a supervisor chose to save when resolving a ticket, reused only for a near-identical question. No passenger PII is stored anywhere."),
     ("Autonomy level (1-4) & justification", "Level 2: Advisor with a bounded action. It recommends; the staff member and supervisor decide (accept/deny a passenger is never automated). "
                                             "The only action it takes alone is raising a ticket, which is low-risk and reversible. Higher autonomy is not justified because a wrong accept/deny has safety and regulatory impact."),
     ("Success metrics after go-live", "Supervisor call rate, ticket rate per 100 queries, % answers cited, staff thumbs-up rate, monthly re-run of the test set (accuracy ≥ 85%)."),

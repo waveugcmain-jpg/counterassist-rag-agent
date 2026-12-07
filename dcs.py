@@ -49,6 +49,8 @@ EXCESS_RATE_COUNTER_RS = 600  # section 3, excess paid at the airport counter
 # Timings from SkyBharat_Checkin_Counter_SOP.pdf section 1.
 COUNTER_OPEN_MIN, COUNTER_CLOSE_MIN, PET_CLOSE_MIN, GATE_CLOSE_MIN = 180, 45, 90, 25
 SOP_CITE = "[SkyBharat_Checkin_Counter_SOP.pdf, p.1]"
+BOARDING_START_MIN = 45  # boarding start comes from the airline's gate plan in the DCS, not from the SOP
+DCS_CITE = "[Live DCS flight data]"
 
 SSR_INFO = {  # IATA special service request codes -> what the counter must do
     "WCHR": ("Wheelchair (can climb stairs)", "Special Assistance Desk"),
@@ -77,15 +79,30 @@ class Flight:
     counter: str = "-"
     aircraft: str = "-"
     status: str = "Scheduled"
+    terminal: str = "T1"
+    delay_min: int = 0
+    prev_gate: str = ""
 
+    # All counter and gate times follow the estimated departure (ETD), as the SOP times are "before departure".
     @property
-    def counter_opens(self): return self.std - timedelta(minutes=COUNTER_OPEN_MIN)
+    def etd(self): return self.std + timedelta(minutes=self.delay_min)
     @property
-    def counter_closes(self): return self.std - timedelta(minutes=COUNTER_CLOSE_MIN)
+    def counter_opens(self): return self.etd - timedelta(minutes=COUNTER_OPEN_MIN)
     @property
-    def pet_closes(self): return self.std - timedelta(minutes=PET_CLOSE_MIN)
+    def counter_closes(self): return self.etd - timedelta(minutes=COUNTER_CLOSE_MIN)
     @property
-    def gate_closes(self): return self.std - timedelta(minutes=GATE_CLOSE_MIN)
+    def pet_closes(self): return self.etd - timedelta(minutes=PET_CLOSE_MIN)
+    @property
+    def boarding_starts(self): return self.etd - timedelta(minutes=BOARDING_START_MIN)
+    @property
+    def gate_closes(self): return self.etd - timedelta(minutes=GATE_CLOSE_MIN)
+
+    def remark(self) -> str:
+        if self.delay_min:
+            return f"Delayed {self.delay_min} min · new departure {self.etd:%H:%M}"
+        if self.prev_gate:
+            return f"Gate changed from {self.prev_gate} to {self.gate}"
+        return self.status
 
     def counter_status(self, now: datetime | None = None, has_pet: bool = False) -> tuple[str, str, str]:
         """(level, headline, detail). level in ok|warn|closed|early."""
@@ -100,7 +117,7 @@ class Flight:
         left = int((close - now).total_seconds() // 60)
         lvl = "warn" if left <= 20 else "ok"
         return lvl, f"{what} open: closes in {left // 60} h {left % 60} min" if left >= 60 else f"{what} open: closes in {left} min", \
-            f"{what} closes {close:%H:%M} · gate closes {self.gate_closes:%H:%M} · departs {self.std:%H:%M} {SOP_CITE}"
+            f"{what} closes {close:%H:%M} · gate closes {self.gate_closes:%H:%M} · departs {self.etd:%H:%M} {SOP_CITE}"
 
 
 @dataclass
@@ -117,14 +134,20 @@ class Booking:
     bag_weight_kg: float = 0.0
     id_type: str = "-"
     notes: str = ""
+    prepaid_excess_kg: float = 0.0   # excess bought online in advance (add-on)
 
     @property
     def allowance_kg(self) -> int | None:
         return FARE_ALLOWANCE_KG.get(self.fare_family)
 
     @property
-    def excess_kg(self) -> float:
+    def total_allowance_kg(self) -> float | None:
         a = self.allowance_kg
+        return a + self.prepaid_excess_kg if a is not None else None
+
+    @property
+    def excess_kg(self) -> float:
+        a = self.total_allowance_kg
         return max(0.0, self.bag_weight_kg - a) if a is not None else 0.0
 
     def has_pet(self) -> bool:
@@ -138,7 +161,9 @@ class Booking:
         if self.allowance_kg is None:
             return ""
         s = (f"Free checked allowance for {self.fare_family}: {self.allowance_kg} kg {BAGGAGE_CITE}. "
-             f"Bags presented: {self.bag_weight_kg:g} kg. ")
+             + (f"Prepaid excess add-on bought online: {self.prepaid_excess_kg:g} kg, so total allowance {self.total_allowance_kg:g} kg. "
+                if self.prepaid_excess_kg else "")
+             + f"Bags presented: {self.bag_weight_kg:g} kg. ")
         if self.excess_kg > 0:
             s += (f"Excess: {self.excess_kg:g} kg; counter excess charge Rs. {self.excess_charge_rs():,} "
                   f"({self.excess_kg:g} kg x Rs. {EXCESS_RATE_COUNTER_RS} per kg) {BAGGAGE_CITE}.")
@@ -154,7 +179,8 @@ class Booking:
                 f"fare family: {self.fare_family}; special service requests: {ssr}; "
                 f"checked bags presented: {self.bags_declared} totalling {self.bag_weight_kg:g} kg; "
                 f"ID presented: {self.id_type}; flight {self.flight.flight_no} {self.flight.origin}-{self.flight.destination} "
-                f"departing {self.flight.std:%H:%M}; counter status: {head}."
+                f"terminal {self.flight.terminal}, gate {self.flight.gate}, departing {self.flight.etd:%H:%M} ({self.flight.remark()}), "
+                f"boarding from {self.flight.boarding_starts:%H:%M}, gate closes {self.flight.gate_closes:%H:%M}; counter status: {head}."
                 + (f" Counter note: {self.notes}" if self.notes else "")
                 + (f"\nSystem-calculated: {self.system_facts()}" if self.system_facts() else ""))
 
@@ -174,14 +200,16 @@ def _flight_from_json(d: dict, base: datetime | None = None) -> Flight:
     else:
         std = datetime.fromisoformat(d["std"])
     return Flight(d["flight_no"], d["origin"], d["destination"], std, d.get("gate", "-"),
-                  d.get("counter", "-"), d.get("aircraft", "-"), d.get("status", "Scheduled"))
+                  d.get("counter", "-"), d.get("aircraft", "-"), d.get("status", "Scheduled"),
+                  d.get("terminal", "T1"), int(d.get("delay_min", 0)), d.get("prev_gate", ""))
 
 
 def _booking_from_json(d: dict, flight: Flight) -> Booking:
     return Booking(pnr=d["pnr"].upper(), passenger_name=d.get("passenger_name", "-"), pax_type=d.get("pax_type", "ADT"),
                    age=d.get("age"), fare_family=d.get("fare_family", "-"), flight=flight, seat=d.get("seat", "-"),
                    ssr=list(d.get("ssr", [])), bags_declared=int(d.get("bags_declared", 0)),
-                   bag_weight_kg=float(d.get("bag_weight_kg", 0)), id_type=d.get("id_type", "-"), notes=d.get("notes", ""))
+                   bag_weight_kg=float(d.get("bag_weight_kg", 0)), id_type=d.get("id_type", "-"), notes=d.get("notes", ""),
+                   prepaid_excess_kg=float(d.get("prepaid_excess_kg", 0)))
 
 
 class MockDCS(BookingProvider):
@@ -294,3 +322,57 @@ def booking_dict(b: Booking) -> dict:
     d = asdict(b)
     d["flight"]["std"] = b.flight.std.isoformat()
     return d
+
+
+# --------------------------------------------------------------------------- passenger journey (no LLM)
+def journey(b: Booking, now: datetime | None = None) -> list[tuple[str, str, str, str]]:
+    """The passenger's airport day as (time, step, detail, state done|now|next|missed). Pure code, Rs. 0."""
+    now = now or datetime.now()
+    f = b.flight
+    close = f.pet_closes if b.has_pet() else f.counter_closes
+    desk = sorted({SSR_INFO[s][1] for s in b.ssr if s in SSR_INFO})
+    steps = [
+        (f.counter_opens, "Check-in counter opens", f"{f.counter} · Terminal {f.terminal}"),
+        (close, "Bag drop closes" + (" (pet)" if b.has_pet() else ""),
+         (f"Collect Rs. {b.excess_charge_rs():,} excess first" if b.excess_kg > 0 else "Bags within allowance")
+         + (f" · inform {', '.join(desk)}" if desk else "")),
+        (close, "Security screening", "Hand baggage and body screening · power banks stay in the cabin bag"),
+        (f.boarding_starts, "Boarding starts", f"Gate {f.gate}" + (f" (moved from {f.prev_gate})" if f.prev_gate else "")
+         + (" · priority boarding" if desk else "")),
+        (f.gate_closes, "Gate closes", "No boarding after this time"),
+        (f.etd, f"Departs to {f.destination}", f.remark()),
+    ]
+    out, current = [], False
+    for t, label, det in steps:
+        if t <= now:
+            state = "missed" if label.startswith("Bag drop") else "done"
+        elif not current:
+            state, current = "now", True
+        else:
+            state = "next"
+        out.append((f"{t:%H:%M}", label, det, state))
+    return out
+
+
+_FLIGHT_Q = re.compile(r"\b(gate|board(ing)?|terminal|delay(ed)?|depart(ure|s)?|take ?off|etd|std|counter (number|row)|"
+                       r"which counter|what time|when (does|is|will) (the )?(flight|it|plane)|flight status|on time)\b", re.I)
+_POLICY_Q = re.compile(r"\b(bag|baggage|kg|pet|dog|cat|wheelchair|stretcher|oxygen|pregnan|infant|id\b|aadhaar|passport|"
+                       r"power bank|battery|liquid|allow|fee|charge|carry|can (he|she|they|i))", re.I)
+
+
+def flight_answer(b: Booking, question: str) -> str | None:
+    """Answer gate / time / status questions straight from the DCS (no LLM). None if it is a policy question."""
+    if not _FLIGHT_Q.search(question) or _POLICY_Q.search(question):
+        return None
+    f = b.flight
+    lvl, head, _ = f.counter_status(has_pet=b.has_pet())
+    verdict = "ACTION REQUIRED" if (f.delay_min or f.prev_gate or lvl in ("warn", "closed")) else "INFO"
+    say = (f"Your flight {f.flight_no} leaves from Gate {f.gate}, Terminal {f.terminal}. Boarding starts at "
+           f"{f.boarding_starts:%H:%M} and the gate closes at {f.gate_closes:%H:%M}."
+           + (f" Please note the gate has changed from {f.prev_gate}." if f.prev_gate else "")
+           + (f" The flight is delayed by {f.delay_min} minutes." if f.delay_min else ""))
+    return (f"VERDICT: {verdict} | {f.flight_no} to {f.destination}: Terminal {f.terminal}, Gate {f.gate}, departs {f.etd:%H:%M}\n"
+            f"## Answer\n- Status: **{f.remark()}** (live DCS)\n"
+            f"- Boarding starts {f.boarding_starts:%H:%M}; gate closes {f.gate_closes:%H:%M} {SOP_CITE}\n"
+            f"- Check-in: {head} {SOP_CITE}\n- Seat {b.seat} · aircraft {f.aircraft}\n"
+            f"## Tell the passenger\n\"{say}\"")

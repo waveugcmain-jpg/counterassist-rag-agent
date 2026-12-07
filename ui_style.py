@@ -314,6 +314,19 @@ WIDGET_CSS = """
 .fids th {color:#667085; font-size:.62rem; letter-spacing:1px; text-transform:uppercase; text-align:left; font-weight:700; padding:0 8px;}
 .fids td {background:#161b26; color:#f2f4f7; font-family:ui-monospace,Menlo,monospace; font-size:.84rem; padding:7px 8px; font-weight:600;}
 .fids td:first-child {border-radius:10px 0 0 10px; color:#fdb022;} .fids td:last-child {border-radius:0 10px 10px 0;}
+.fids .rmk {font-family:'Plus Jakarta Sans',sans-serif; font-size:.6rem; font-weight:800; padding:2px 7px; border-radius:6px; background:#4a2a05; color:#fdb022; letter-spacing:.4px;}
+.fids .rmk.b {background:#0b3d24; color:#6ce9a6;}
+.jr {background:#fff; border:1px solid #e4e7ec; border-radius:18px; padding:14px 16px; margin:10px 0;}
+.jr h4 {margin:0 0 10px 0; font-size:.92rem;}
+.jr .s {display:grid; grid-template-columns:48px 14px 1fr; gap:8px; position:relative; padding-bottom:10px;}
+.jr .s .t {font-family:ui-monospace,Menlo,monospace; font-size:.8rem; font-weight:700; color:#475467; padding-top:1px;}
+.jr .s .d {width:12px; height:12px; border-radius:50%; background:#d0d5dd; margin-top:3px; z-index:1;}
+.jr .s:not(:last-child):after {content:""; position:absolute; left:61px; top:16px; bottom:-2px; width:2px; background:#eaecf0;}
+.jr .s.done .d {background:#12924f;} .jr .s.now .d {background:#fdb022; box-shadow:0 0 0 4px #fef0c7;}
+.jr .s.missed .d {background:#d92d20;} .jr .s.missed .l {color:#b42318;}
+.jr .l {font-weight:700; font-size:.85rem; color:#101828;} .jr .x {font-size:.76rem; color:#667085;}
+.prc {background:linear-gradient(135deg,#f5f3ff,#eef4ff); border:1px solid #d9d6fe; border-radius:16px; padding:12px 14px; margin:8px 0; font-size:.86rem;}
+.prc b.h {color:#5925dc; letter-spacing:.5px; font-size:.72rem;}
 .fids .st {font-family:'Plus Jakarta Sans',sans-serif; font-size:.68rem; font-weight:800; padding:3px 9px; border-radius:999px; letter-spacing:.4px;}
 .fids .ok {background:rgba(18,146,79,.2); color:#4ade80;} .fids .warn {background:rgba(253,176,34,.18); color:#fdb022;}
 .fids .closed {background:rgba(240,68,56,.18); color:#f97066;} .fids .early {background:rgba(46,144,250,.18); color:#84caff;}
@@ -374,9 +387,15 @@ def fids(rows, now) -> str:
     body = ""
     for f, lvl in rows:
         pulse = '<i class="pulse"></i>' if lvl in ("ok", "warn") else ""
-        body += (f"<tr><td>{html.escape(f.flight_no)}</td><td>{html.escape(f.destination)}</td><td>{f.std:%H:%M}</td>"
-                 f"<td>{html.escape(f.counter)}</td><td>{html.escape(f.gate)}</td><td>{f.counter_closes:%H:%M}</td>"
-                 f'<td><span class="st {lvl}">{pulse}{LVL_TXT[lvl]}</span></td></tr>')
+        dly = getattr(f, "delay_min", 0)
+        tm = f'<s style="color:#667085">{f.std:%H:%M}</s> <span style="color:#fdb022">{f.etd:%H:%M}</span>' if dly else f"{f.std:%H:%M}"
+        gate = html.escape(f.gate) + (f' <span class="rmk">NEW</span>' if getattr(f, "prev_gate", "") else "")
+        rmk = (f'<span class="rmk">DELAYED {dly}m</span>' if dly else
+               f'<span class="rmk">GATE CHANGE</span>' if getattr(f, "prev_gate", "") else
+               f'<span class="rmk b">BOARDING</span>' if f.status == "Boarding" else "")
+        body += (f"<tr><td>{html.escape(f.flight_no)}</td><td>{html.escape(f.destination)}</td><td>{tm}</td>"
+                 f"<td>{html.escape(f.counter)}</td><td>{gate}</td><td>{f.counter_closes:%H:%M}</td>"
+                 f'<td><span class="st {lvl}">{pulse}{LVL_TXT[lvl]}</span> {rmk}</td></tr>')
     return (f'<div class="fids"><div class="hd"><div class="ti"><span>DEL</span>Departures · Check-in status</div>'
             f'<div class="clk">{now:%H:%M}</div></div><table><tr><th>Flight</th><th>To</th><th>STD</th><th>Counter</th>'
             f'<th>Gate</th><th>Closes</th><th>Status</th></tr>{body}</table></div>')
@@ -401,3 +420,11 @@ def receipt(pnr, flight_no, kg, rate, total, allowance, weight) -> str:
             f'<div class="r"><span>Bags presented</span><b>{weight:g} kg</b></div>'
             f'<div class="r"><span>Excess</span><b>{kg:g} kg × Rs. {rate}</b></div>'
             f'<div class="r" style="border:none"><span>Policy</span><b>SB Baggage Policy §3</b></div><div class="bc"></div></div>')
+
+
+def journey(steps, title="Passenger journey") -> str:
+    tag = {"done": "✓", "now": "now", "missed": "missed", "next": ""}
+    rows = "".join(f'<div class="s {st}"><div class="t">{t}</div><div class="d"></div><div><div class="l">{html.escape(l)}'
+                   f'{" · " + tag[st] if st in ("now", "missed") else ""}</div><div class="x">{html.escape(x)}</div></div></div>'
+                   for t, l, x, st in steps)
+    return f'<div class="jr"><h4>🧭 {html.escape(title)}</h4>{rows}</div>'

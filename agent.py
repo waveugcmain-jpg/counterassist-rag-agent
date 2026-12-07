@@ -317,13 +317,16 @@ class AgentResult:
     standalone_question: str = ""
     notes: list[str] = field(default_factory=list)                   # validation trace for the UI
     latency_ms: int = 0                                              # set by the UI (wall clock)
+    precedent: dict | None = None                                    # supervisor ruling reused (no LLM call)
+    fast_path: str = ""                                              # "precedent" | "dcs": answered without the LLM
 
 
 # --------------------------------------------------------------------------- agent
 class CounterAgent:
     """One instance per Streamlit session. Memory = last 5 turns, in RAM only."""
 
-    def __init__(self, llm=None, retriever: Retriever | None = None):
+    def __init__(self, llm=None, retriever: Retriever | None = None, precedents=None):
+        self.precedents = precedents  # precedents.PrecedentBook shared by all sessions (optional)
         self.llm = llm or get_llm()
         self.llm_tools = self.llm.bind_tools([create_ticket])
         self.retriever = retriever or Retriever()
@@ -385,6 +388,15 @@ class CounterAgent:
                 text=f"Connecting you to a supervisor. Ticket **{t['ticket_id']}** raised with the "
                      f"{t['supervisor_queue']}, including a summary of this conversation. "
                      "Please keep the passenger at the counter."))
+
+        # 1c. supervisor precedent: same case already ruled on -> answer with no retrieval / LLM call
+        if self.precedents is not None:
+            import precedents as _pr
+            p, score = self.precedents.match(question)
+            if p:
+                return self._finish(question, AgentResult(
+                    kind="answer", text=_pr.answer_text(p), precedent=p, fast_path="precedent",
+                    notes=[f"precedent {p['precedent_id']} matched (similarity {score:.2f} >= {_pr.MATCH_THRESHOLD})"]))
 
         # 2. scope router + follow-up rewrite
         in_scope, standalone = self._route(question)

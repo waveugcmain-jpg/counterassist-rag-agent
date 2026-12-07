@@ -20,7 +20,8 @@ import config
 import dcs
 import ratelimit as rl
 import ui_style as ui
-from agent import CounterAgent, parse_answer
+from agent import AgentResult, CounterAgent, parse_answer
+import precedents as prc
 
 st.set_page_config(page_title="CounterAssist | SkyBharat", page_icon="🧳", layout="wide",
                    initial_sidebar_state="expanded")
@@ -73,6 +74,11 @@ def _warm_index(fp: str):
 
 
 @st.cache_resource
+def _precedents() -> prc.PrecedentBook:
+    return prc.PrecedentBook()  # shared by every session: one supervisor ruling teaches every counter
+
+
+@st.cache_resource
 def _provider():
     return dcs.get_provider()
 
@@ -94,7 +100,7 @@ if _pw and not st.session_state.get("authed"):
 def get_agent() -> CounterAgent:
     if "agent" not in st.session_state:
         _warm()
-        st.session_state.agent = CounterAgent()
+        st.session_state.agent = CounterAgent(precedents=_precedents())
         st.session_state.turns = []
     return st.session_state.agent
 
@@ -149,6 +155,14 @@ def render_result(r, applied: str = "", idx: int = 0):
         if rest.strip():
             st.markdown(f'<div class="ca-sec">{ui.md_block(rest)}</div>', unsafe_allow_html=True)
 
+    if r.precedent:
+        p = r.precedent
+        st.markdown(f'<div class="prc"><b class="h">🧠 LEARNED FROM A SUPERVISOR RULING</b><br>Precedent <b>{p["precedent_id"]}</b> · '
+                    f'ticket <b>{p["ticket_id"]}</b> · ruled by {html.escape(p["supervisor"])} ({html.escape(p["queue"])}) · '
+                    f'reused {p.get("uses", 1)}×<br><span class="ca-muted">Original question: “{html.escape(p["question"][:160])}”. '
+                    f'No documents searched and no AI call needed: answered in milliseconds at Rs. 0.</span></div>',
+                    unsafe_allow_html=True)
+
     if r.ticket:
         t = r.ticket
         st.markdown(f'<div class="ca-ticket">🎫 Supervisor ticket <span class="id">{t["ticket_id"]}</span> → '
@@ -193,6 +207,11 @@ def trace_bar(r):
     blocked = any(n.startswith("blocked") for n in r.notes)
     top = max((c.score for c in (r.all_hits or r.chunks)), default=0.0)
     steps = [("bad" if r.kind == "guardrail" else "ok", "Guardrails", "blocked" if r.kind == "guardrail" else "passed")]
+    if r.fast_path:
+        src = ("Supervisor precedent", r.precedent["precedent_id"]) if r.fast_path == "precedent" else ("Live DCS", "flight record")
+        steps += [("ok", *src), ("ok", "LLM", "not called · Rs. 0"), ("ok", "Handoff", "not needed")]
+        st.markdown(ui.trace(steps), unsafe_allow_html=True)
+        return
     if r.kind == "guardrail":
         steps.append(("ok", "LLM", "not called · Rs. 0"))
     else:
@@ -288,9 +307,26 @@ def quick_actions(b: dcs.Booking) -> list[str]:
         }.get(s, ""))
     if b.id_type and b.id_type != "-":
         acts.append(f"Passenger is showing {b.id_type} as ID. Is it acceptable?")
+    n = b.notes.lower()
+    acts.insert(0, "Which gate is this flight from and when does boarding start?")
+    for key, qa in [("achar", "Passenger has a 200 ml jar of achar and ghee tins in the cabin bag. Is that allowed?"),
+                    ("prepaid", "Passenger bought a 5 kg prepaid excess add-on but is still over. What do we charge?"),
+                    ("bicycle", "Passenger is checking a boxed bicycle. What is the charge and how do we accept it?"),
+                    ("e-cigarette", "Passenger packed an e-cigarette and a spare lighter in the checked bag. What do I do?"),
+                    ("coconut", "Passenger has dry coconuts in the checked bag. Is that allowed?"),
+                    ("twins", "Passenger is 33 weeks pregnant with twins. Can she fly?"),
+                    ("does not match", ""), ("booked as", "The name on the ticket and the passport do not match exactly. Can we check the passenger in?"),
+                    ("expired", "Passenger's driving licence has expired and he has an Aadhaar screenshot. Is either acceptable?"),
+                    ("after check-in closed", "Passenger arrived after check-in closed. Can we still accept him?"),
+                    ("uncle", "Unaccompanied minor dropped off by an uncle, not the parent who signed the form. Can we accept?"),
+                    ("20 hours", "Stretcher and oxygen were requested only 20 hours before departure. Can we accept?"),
+                    ("sitar", "Passenger wants a sitar in a hard case in the cabin. What are the options?"),
+                    ("gate change", "")]:
+        if key in n and qa:
+            acts.append(qa)
     if "power bank" in b.notes.lower():
         acts.append("Passenger has a 140 Wh power bank in a checked bag. What do I do?")
-    if b.notes and "rabies" in b.notes.lower():
+    if b.notes and "rabies" in n:
         acts.append("The pet's rabies vaccination was given 20 days ago. Can we accept the pet?")
     return [a for a in dict.fromkeys(acts) if a]
 
@@ -353,6 +389,7 @@ def passenger_panel():
     b = st.session_state.get("booking")
     if b:
         booking_card(b)
+        st.markdown(ui.journey(dcs.journey(b), f"{b.flight.flight_no} journey · what happens next"), unsafe_allow_html=True)
         ebt_card(b)
         st.markdown('<div class="ca-sec steps"><div class="t">⚡ Suggested actions for this passenger</div></div>', unsafe_allow_html=True)
         for i, a in enumerate(quick_actions(b)):
@@ -430,6 +467,14 @@ def page_console():
         ph = f"Ask about {b.pnr} or any counter rule..." if b else "Ask about baggage, pets, special assistance, ID or check-in..."
         question = st.chat_input(ph)
         question = question or st.session_state.pop("pending", None)
+        fast = dcs.flight_answer(b, question) if (question and b) else None
+        if fast:  # gate / time / status: straight from the DCS, no LLM call
+            agent.history.append((question, fast))
+            st.session_state.turns.append((question, AgentResult(
+                kind="answer", text=fast, citations=[dcs.DCS_CITE, dcs.SOP_CITE], fast_path="dcs",
+                notes=["answered from live DCS data, no LLM call"]), f"{b.pnr} · {b.fare_family}"))
+            st.session_state.turns = st.session_state.turns[-20:]
+            st.rerun()
         if question:
             ctx, applied = (b.llm_context(), f"{b.pnr} · {b.fare_family}") if b else ("", "")
             prev = turns[-1][0] if turns else ""
@@ -461,6 +506,8 @@ def page_console():
                             t0 = time.time()
                             result = agent.ask(question, ctx)
                             result.latency_ms = int((time.time() - t0) * 1000)
+                            if result.fast_path:
+                                _budget().refund()  # precedent answers cost nothing
                         except Exception as e:
                             _budget().refund()
                             st.error(f"LLM call failed: {e}\n\n[{config.key_diagnostic()}]")
@@ -480,6 +527,9 @@ def page_tickets():
         allt = [json.loads(l) for l in config.TICKET_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
     session_t = [r.ticket for _, r, _ in st.session_state.get("turns", []) if r.ticket]
     status = st.session_state.setdefault("tk_status", {})
+    rulings = {p["ticket_id"]: p for p in _precedents().items}
+    for tid in rulings:
+        status.setdefault(tid, "Resolved")
     board = session_t or allt[-6:]
     m = st.columns(4)
     for col, (n, l) in zip(m, [(len(session_t), "Raised this session"), (len(allt), "All time (incl. eval)"),
@@ -503,13 +553,52 @@ def page_tickets():
 <div class="q">{html.escape(t["question"][:140])}</div><div class="ca-muted">{html.escape(t.get("passenger_issue", "")[:160])}</div>
 <div class="m"><span class="kb-tag {t["reason"]}">{t["reason"].replace("_", " ").upper()}</span>
 <span class="kb-tag">{html.escape(t["supervisor_queue"])}</span></div></div>''', unsafe_allow_html=True)
-                nxt = {"New": "Start review →", "In review": "Mark resolved ✓"}.get(lane)
-                if nxt and st.button(nxt, key=f"mv_{t['ticket_id']}", use_container_width=True):
-                    status[t["ticket_id"]] = lanes[lanes.index(lane) + 1]
+                if lane == "New" and st.button("Start review →", key=f"mv_{t['ticket_id']}", use_container_width=True):
+                    status[t["ticket_id"]] = "In review"
                     st.rerun()
+                if lane == "In review":
+                    resolve_form(t, status)
+                if lane == "Resolved" and t["ticket_id"] in rulings:
+                    p = rulings[t["ticket_id"]]
+                    st.markdown(f'<div class="prc"><b class="h">🧠 SAVED AS PRECEDENT {p["precedent_id"]}</b><br>'
+                                f'<b>{p["verdict"]}</b>: {html.escape(p["ruling"][:160])}<br><span class="ca-muted">'
+                                f'{html.escape(p["supervisor"])} · reused {p.get("uses", 0)}× by the agent</span></div>',
+                                unsafe_allow_html=True)
+    book = _precedents().items
+    st.markdown(f'<div class="kb-h" style="margin-top:18px">🧠 Precedent library: what the agent has learned<span>{len(book)}</span></div>',
+                unsafe_allow_html=True)
+    if not book:
+        st.caption("Resolve a ticket with “Teach CounterAssist” ticked. The next time any counter asks the same thing, "
+                   "the agent answers from the ruling instantly, with no AI call.")
+    else:
+        st.dataframe([{"Precedent": p["precedent_id"], "Ticket": p["ticket_id"], "Question": p["question"], "Ruling": p["verdict"] + ": " + p["ruling"],
+                       "Supervisor": p["supervisor"], "Decided": p["decided_at"].replace("T", " "), "Reused": p.get("uses", 0)} for p in book[::-1]],
+                     use_container_width=True, hide_index=True)
     if allt:
         with st.expander(f"Full ticket log ({len(allt)})"):
             st.dataframe(allt[::-1], use_container_width=True, hide_index=True)
+
+
+def resolve_form(t: dict, status: dict):
+    """Supervisor closes the ticket with a ruling; optionally teaches the agent (saved as a precedent)."""
+    with st.form(f"rs_{t['ticket_id']}", border=True):
+        st.markdown("**Supervisor ruling**")
+        verdict = st.selectbox("Decision", prc.VERDICTS, key=f"v_{t['ticket_id']}")
+        ruling = st.text_area("Ruling (first line = headline, next lines = steps for the counter)", key=f"r_{t['ticket_id']}",
+                              placeholder="Accept only if the Wh rating can be shown on the device or its manual.\n"
+                                          "Ask the passenger to show the rating\nIf not shown, the power bank cannot fly",
+                              height=110)
+        who = st.text_input("Supervisor", value="Duty Supervisor, T1", key=f"w_{t['ticket_id']}")
+        teach = st.checkbox("Teach CounterAssist: answer this case on its own next time", value=True, key=f"t_{t['ticket_id']}")
+        if st.form_submit_button("Resolve ticket ✓", type="primary", use_container_width=True):
+            if not ruling.strip():
+                st.warning("Write the ruling first.")
+                return
+            status[t["ticket_id"]] = "Resolved"
+            if teach:
+                p = _precedents().add(t, verdict, ruling, who)
+                st.toast(f"Saved as {p['precedent_id']}. CounterAssist will now answer this case itself.", icon="🧠")
+            st.rerun()
 
 
 def page_integrations():

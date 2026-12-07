@@ -10,3 +10,6 @@ chroma_db/
 tickets/
 
 .claude/
+
+# supervisor precedents learned at runtime
+data/precedents.json
