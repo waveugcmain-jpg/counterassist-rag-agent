@@ -361,12 +361,23 @@ DOCS = [
                 "approve a goodwill waiver.",
                 "Ask every passenger whether checked bags contain power banks, spare batteries, e-cigarettes or lighters, and move such items to the cabin bag.",
             ]),
-            ("5 Data Protection", [
+            ("5 Airline Approval Given at the Counter", [
+                "Where a rule says an item needs \"airline approval\" (power banks above 100 Wh and up to 160 Wh, dry ice up to 2.5 kg), the check-in "
+                "agent IS the approving authority. Do not call a supervisor for a routine approval. Approve on the spot when all checks pass:",
+                "- Power bank 100-160 Wh: the watt-hour rating is printed on the unit and is 160 Wh or less; maximum 2 per passenger; the unit is "
+                "undamaged; terminals are protected (original packaging, tape or separate pouch); it is carried in cabin baggage only.",
+                "- Dry ice: 2.5 kg or less per passenger, in a vented package marked \"Dry ice\" with the net weight.",
+                "To record the approval: add the remark \"DG APPROVED - PBANK\" or \"DG APPROVED - DRY ICE\" in the DCS booking and tell the passenger "
+                "the item is approved for the cabin and must not be used or charged on board.",
+                "Refuse on the spot when a check fails and cannot be fixed at the counter (rating above 160 Wh, more than 2 units, damaged or swollen unit). "
+                "Raise a supervisor ticket only when the rating is missing or unreadable, or the passenger disputes the refusal.",
+            ]),
+            ("6 Data Protection", [
                 "Passenger data (PNR details, phone numbers, email addresses, home addresses, ID numbers, seat numbers and travel history) must never be "
                 "disclosed to anyone other than the passenger. This applies to phone callers, other passengers and staff from other departments. Do not "
                 "read out or photograph passenger manifests. Requests for passenger data must be referred to the duty supervisor in writing.",
             ]),
-            ("6 Escalation", [
+            ("7 Escalation", [
                 "Call the duty supervisor when a rule is unclear, when documents conflict, or when a passenger's case is an exception to policy. Follow the "
                 "Exceptions and Escalation SOP (SB-SOP-ESC-03) for raising a supervisor ticket.",
             ]),
