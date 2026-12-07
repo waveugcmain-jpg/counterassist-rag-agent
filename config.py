@@ -1,4 +1,4 @@
-﻿"""Central configuration. Everything is overridable from .env / environment variables."""
+"""Central configuration. Everything is overridable from .env / environment variables."""
 import os
 from pathlib import Path
 
@@ -29,7 +29,7 @@ def _env(name: str, default: str) -> str:
 
 
 LLM_PROVIDER = _env("LLM_PROVIDER", "anthropic")
-LLM_MODEL = _env("LLM_MODEL", "claude-opus-5-5")
+LLM_MODEL = _env("LLM_MODEL", "claude-sonnet-5-5")
 LLM_MAX_TOKENS = int(_env("LLM_MAX_TOKENS", "2048"))
 
 EMBED_MODEL = _env("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
