@@ -162,7 +162,7 @@ with tab_chat:
                 try:
                     result = agent.ask(question)
                 except Exception as e:
-                    st.error(f"LLM call failed: {e}")
+                    st.error(f"LLM call failed: {e}\n\n[{config.key_diagnostic()}]")
                     st.stop()
             render_result(result)
         st.session_state.turns.append((question, result))

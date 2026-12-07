@@ -7,6 +7,21 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 
+# Streamlit Cloud: copy secrets into env, stripping stray whitespace/quotes from pasting.
+try:
+    import streamlit as _st
+    for _k, _v in dict(_st.secrets).items():
+        if isinstance(_v, str):
+            os.environ[_k] = _v.strip().strip('"').strip("'").strip()
+except Exception:
+    pass
+
+
+def key_diagnostic() -> str:
+    """Non-secret summary of the configured key (prefix + length) for debugging auth errors."""
+    k = os.getenv("ANTHROPIC_API_KEY", "")
+    return f"key prefix={k[:10]!r} length={len(k)} (expected length ~106-108)"
+
 
 def _env(name: str, default: str) -> str:
     value = os.getenv(name)
