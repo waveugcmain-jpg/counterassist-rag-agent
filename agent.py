@@ -316,6 +316,7 @@ class AgentResult:
     conflict: bool = False
     standalone_question: str = ""
     notes: list[str] = field(default_factory=list)                   # validation trace for the UI
+    latency_ms: int = 0                                              # set by the UI (wall clock)
 
 
 # --------------------------------------------------------------------------- agent

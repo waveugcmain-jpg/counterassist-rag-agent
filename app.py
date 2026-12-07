@@ -9,7 +9,10 @@ Memory: the agent (and its last-5-turn history) lives in st.session_state, i.e. 
 browser session only. "New session" wipes it.
 """
 import html
+import time
+from datetime import datetime
 import json
+import re
 
 import streamlit as st
 
@@ -22,6 +25,7 @@ from agent import CounterAgent, parse_answer
 st.set_page_config(page_title="CounterAssist | SkyBharat", page_icon="🧳", layout="wide",
                    initial_sidebar_state="expanded")
 st.markdown(ui.CSS, unsafe_allow_html=True)
+st.markdown(ui.WIDGET_CSS, unsafe_allow_html=True)
 ROOT = config.ROOT
 
 
@@ -104,7 +108,7 @@ def _read(rel):
 SECTION_ICON = {"answer": "📋", "counter steps": "✅", "fees & limits": "💰", "next steps": "➡️"}
 
 
-def render_result(r, applied: str = ""):
+def render_result(r, applied: str = "", idx: int = 0):
     if applied:
         st.markdown(f'<span class="ca-applied">Applied to passenger · {html.escape(applied)}</span>', unsafe_allow_html=True)
     p = parse_answer(r.text) if r.kind in ("answer", "conflict", "handoff") else {"verdict": "", "sections": []}
@@ -112,6 +116,7 @@ def render_result(r, applied: str = ""):
     if p["verdict"]:
         cls, tag = ui.VERDICT_STYLE.get(p["verdict"], ("v-blue", p["verdict"]))
         st.markdown(ui.verdict(cls, tag, ui.md_with_cites(p["headline"])), unsafe_allow_html=True)
+        trace_bar(r)
         secs = {t.lower(): (t, body) for t, body in p["sections"]}
         loose = [body for t, body in p["sections"] if not t]
         if loose:
@@ -120,9 +125,13 @@ def render_result(r, applied: str = ""):
             st.markdown(ui.section_card("answer", "✓", *secs["answer"]), unsafe_allow_html=True)
         pair = [k for k in ("counter steps", "fees & limits") if k in secs]
         if pair:
-            cols = st.columns(len(pair), gap="small")
+            cols = st.columns([1.25, 1] if len(pair) == 2 else [1], gap="small")
             for col, k in zip(cols, pair):
-                col.markdown(ui.section_card(ui.SECTION_CLASS[k], SECTION_ICON.get(k, "•"), *secs[k]), unsafe_allow_html=True)
+                with col:
+                    if k == "counter steps":
+                        checklist(secs[k][1], idx)
+                    else:
+                        st.markdown(ui.section_card(ui.SECTION_CLASS[k], SECTION_ICON.get(k, "•"), *secs[k]), unsafe_allow_html=True)
         if "next steps" in secs:
             st.markdown(ui.section_card("next", SECTION_ICON.get("next steps", "→"), *secs["next steps"]), unsafe_allow_html=True)
         for k, (t, body) in secs.items():
@@ -136,6 +145,7 @@ def render_result(r, applied: str = ""):
         text = r.text.replace("**", "")
         first, _, rest = text.partition("\n")
         st.markdown(ui.verdict(cls, tag, ui.md_with_cites(first), det), unsafe_allow_html=True)
+        trace_bar(r)
         if rest.strip():
             st.markdown(f'<div class="ca-sec">{ui.md_block(rest)}</div>', unsafe_allow_html=True)
 
@@ -176,6 +186,43 @@ def render_result(r, applied: str = ""):
                 st.caption("Pipeline notes: " + "; ".join(r.notes))
 
 
+
+def trace_bar(r):
+    """Show the pipeline the answer went through: guardrail, retrieval, generation, validation, handoff."""
+    pre = r.kind in ("guardrail", "out_of_scope") and not r.chunks
+    blocked = any(n.startswith("blocked") for n in r.notes)
+    top = max((c.score for c in (r.all_hits or r.chunks)), default=0.0)
+    steps = [("bad" if r.kind == "guardrail" else "ok", "Guardrails", "blocked" if r.kind == "guardrail" else "passed")]
+    if r.kind == "guardrail":
+        steps.append(("ok", "LLM", "not called · Rs. 0"))
+    else:
+        steps.append(("ok" if r.chunks else "warn", "Retrieval", f"{len(r.chunks)} of {len(r.all_hits or r.chunks)} passages"))
+        steps.append(("ok", "Generation", f"{config.LLM_MODEL.replace('claude-', '')} · {r.latency_ms / 1000:.1f}s" if r.latency_ms else "cached · Rs. 0"))
+        steps.append(("bad" if blocked else "ok" if r.citations else "warn", "Validation",
+                      "answer blocked" if blocked else f"{len(r.citations)} citations verified" if r.citations else "no citations"))
+    steps.append(("warn" if r.ticket else "ok", "Handoff", r.ticket["ticket_id"] if r.ticket else "not needed"))
+    st.markdown(ui.trace(steps), unsafe_allow_html=True)
+    if r.chunks and r.kind in ("answer", "conflict", "handoff"):
+        docs = len({c.citation.split(",")[0] for c in r.chunks})
+        st.markdown(ui.confidence(min(100, top * 125), f"best match {top:.2f} · {docs} document(s)"), unsafe_allow_html=True)
+
+
+def checklist(body: str, idx: int):
+    """Counter steps as a live, tickable checklist with progress."""
+    steps = [re.sub(r"^\s*(\d+[.)]|[-*•])\s+", "", l).strip() for l in body.splitlines() if l.strip()]
+    keys = [f"ck_{idx}_{i}" for i in range(len(steps))]
+    done = sum(1 for k in keys if st.session_state.get(k))
+    with st.container(border=True):
+        st.markdown(f'<div class="ck-hd"><span class="t">✅ Counter steps</span><span class="ca-pill">{done}/{len(steps)} done</span></div>',
+                    unsafe_allow_html=True)
+        st.progress(done / max(1, len(steps)))
+        for k, step in zip(keys, steps):
+            cites = " ".join(f"`{ui.short_doc(m.group(1))} p.{m.group(2)}`" for m in ui.CITE_RE.finditer(step))
+            label = ui.CITE_RE.sub("", step).replace(" ;", ";").strip(" ;")
+            st.checkbox(f"{label} {cites}", key=k)
+        if steps and done == len(steps):
+            st.markdown('<div class="ck-done">✓ All steps complete. Passenger ready for boarding pass.</div>', unsafe_allow_html=True)
+
 # ====================================================================== passenger panel
 def booking_card(b: dcs.Booking):
     f = b.flight
@@ -215,6 +262,12 @@ def booking_card(b: dcs.Booking):
   {f'<div class="ca-muted" style="margin-top:8px">📝 {html.escape(b.notes)}</div>' if b.notes else ''}
  </div>
 </div>""", unsafe_allow_html=True)
+
+
+def ebt_card(b: dcs.Booking):
+    if b.excess_kg > 0:
+        st.markdown(ui.receipt(b.pnr, b.flight.flight_no, b.excess_kg, dcs.EXCESS_RATE_COUNTER_RS, b.excess_charge_rs(),
+                               b.allowance_kg, b.bag_weight_kg), unsafe_allow_html=True)
 
 
 def quick_actions(b: dcs.Booking) -> list[str]:
@@ -300,11 +353,24 @@ def passenger_panel():
     b = st.session_state.get("booking")
     if b:
         booking_card(b)
+        ebt_card(b)
         st.markdown('<div class="ca-sec steps"><div class="t">⚡ Suggested actions for this passenger</div></div>', unsafe_allow_html=True)
         for i, a in enumerate(quick_actions(b)):
             if st.button(a, key=f"qa_{i}", use_container_width=True):
                 st.session_state.pending = a
                 st.rerun()
+
+
+def departures_board():
+    prov = _provider()
+    rows = []
+    for fj in getattr(prov, "data", {}).get("flights", []):
+        f = prov.get_flight(fj["flight_no"])
+        if f:
+            rows.append((f, f.counter_status()[0]))
+    if rows:
+        rows.sort(key=lambda x: x[0].std)
+        st.markdown(ui.fids(rows, datetime.now()), unsafe_allow_html=True)
 
 
 def credit_card():
@@ -329,6 +395,7 @@ def page_console():
         st.error(f"Could not start the agent: {e}\n\nCheck LLM_PROVIDER / LLM_MODEL / API key.")
         st.stop()
 
+    departures_board()
     main, side = st.columns([2.15, 1], gap="large")
     with side:
         passenger_panel()
@@ -353,11 +420,11 @@ def page_console():
                 if cols[i % 2].button(e, key=f"ex{i}", use_container_width=True):
                     st.session_state.pending = e
                     st.rerun()
-        for q, r, applied in turns:
+        for i, (q, r, applied) in enumerate(turns):
             with st.chat_message("user", avatar="🧑‍💼"):
                 st.markdown(q)
             with st.chat_message("assistant", avatar="🛫"):
-                render_result(r, applied)
+                render_result(r, applied, i)
         live = st.container()  # new turn renders here, above the input box
 
         ph = f"Ask about {b.pnr} or any counter rule..." if b else "Ask about baggage, pets, special assistance, ID or check-in..."
@@ -377,6 +444,9 @@ def page_console():
                 st.stop()
             if cached:  # identical question already answered: serve free, no API call
                 agent.history.append((question, cached.text))
+                import copy
+                cached = copy.copy(cached)
+                cached.latency_ms = 0
                 st.session_state.turns.append((question, cached, applied))
                 st.session_state.turns = st.session_state.turns[-20:]
                 st.rerun()
@@ -388,7 +458,9 @@ def page_console():
                 with st.chat_message("assistant", avatar="🛫"):
                     with st.spinner("Checking DGCA, BCAS and SkyBharat documents..."):
                         try:
+                            t0 = time.time()
                             result = agent.ask(question, ctx)
+                            result.latency_ms = int((time.time() - t0) * 1000)
                         except Exception as e:
                             _budget().refund()
                             st.error(f"LLM call failed: {e}\n\n[{config.key_diagnostic()}]")
@@ -401,21 +473,40 @@ def page_console():
 
 
 def page_tickets():
-    st.markdown(ui.topbar("Supervisor Tickets", "Handoffs raised by CounterAssist (no passenger personal data)", []),
+    st.markdown(ui.topbar("Supervisor Tickets", "Handoffs raised by CounterAssist · no passenger personal data leaves the counter", []),
                 unsafe_allow_html=True)
-    session_t = [r.ticket for _, r, _ in st.session_state.get("turns", []) if r.ticket]
-    c1, c2 = st.columns(2)
-    c1.markdown(f'<div class="ca-metric"><div class="n">{len(session_t)}</div><div class="l">Tickets this session</div></div>', unsafe_allow_html=True)
     allt = []
     if config.TICKET_LOG.exists():
         allt = [json.loads(l) for l in config.TICKET_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
-    c2.markdown(f'<div class="ca-metric"><div class="n">{len(allt)}</div><div class="l">All tickets (incl. eval runs)</div></div>', unsafe_allow_html=True)
+    session_t = [r.ticket for _, r, _ in st.session_state.get("turns", []) if r.ticket]
+    status = st.session_state.setdefault("tk_status", {})
+    board = session_t or allt[-6:]
+    m = st.columns(4)
+    for col, (n, l) in zip(m, [(len(session_t), "Raised this session"), (len(allt), "All time (incl. eval)"),
+                               (sum(1 for t in board if status.get(t["ticket_id"]) == "Resolved"), "Resolved on board"),
+                               ("< 10 min", "Supervisor SLA")]):
+        col.markdown(f'<div class="ca-metric"><div class="n">{n}</div><div class="l">{l}</div></div>', unsafe_allow_html=True)
     st.write("")
-    for t in session_t[::-1]:
-        st.markdown(f'<div class="ca-ticket"><span class="id">{t["ticket_id"]}</span> · <b>{html.escape(t["supervisor_queue"])}</b> · '
-                    f'{html.escape(t["reason"])} · {t["created_at"]}<br>{html.escape(t["question"])}<br>'
-                    f'<span class="ca-muted">Sources checked: {html.escape(", ".join(t["sources_checked"]))}</span></div>',
-                    unsafe_allow_html=True)
+    if not session_t:
+        st.caption("No tickets this session yet. Showing the latest tickets from the log. Try: "
+                   "\"Passenger's power bank has no Wh rating and they insist on carrying it.\"")
+    lanes = ["New", "In review", "Resolved"]
+    cols = st.columns(3, gap="medium")
+    for lane, col in zip(lanes, cols):
+        items = [t for t in board[::-1] if status.get(t["ticket_id"], "New") == lane]
+        with col:
+            st.markdown(f'<div class="kb-h">{lane}<span>{len(items)}</span></div>', unsafe_allow_html=True)
+            if not items:
+                st.markdown('<div class="kb-col"><div class="kb-empty">Nothing here</div></div>', unsafe_allow_html=True)
+            for t in items:
+                st.markdown(f'''<div class="kb-card"><div class="id">{t["ticket_id"]} · {t["created_at"][11:16]}</div>
+<div class="q">{html.escape(t["question"][:140])}</div><div class="ca-muted">{html.escape(t.get("passenger_issue", "")[:160])}</div>
+<div class="m"><span class="kb-tag {t["reason"]}">{t["reason"].replace("_", " ").upper()}</span>
+<span class="kb-tag">{html.escape(t["supervisor_queue"])}</span></div></div>''', unsafe_allow_html=True)
+                nxt = {"New": "Start review →", "In review": "Mark resolved ✓"}.get(lane)
+                if nxt and st.button(nxt, key=f"mv_{t['ticket_id']}", use_container_width=True):
+                    status[t["ticket_id"]] = lanes[lanes.index(lane) + 1]
+                    st.rerun()
     if allt:
         with st.expander(f"Full ticket log ({len(allt)})"):
             st.dataframe(allt[::-1], use_container_width=True, hide_index=True)

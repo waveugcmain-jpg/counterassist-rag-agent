@@ -298,3 +298,106 @@ def verdict(cls: str, tag: str, msg_html: str, detail: str = "") -> str:
     d = f'<div class="ca-muted" style="margin-top:3px">{detail}</div>' if detail else ""
     return (f'<div class="ca-verdict {cls}"><div class="ic">{VERDICT_ICON.get(cls, "i")}</div>'
             f'<div><div class="tag">{html.escape(tag)}</div><div class="msg">{msg_html}</div>{d}</div></div>')
+
+
+# ---------------------------------------------------------------- premium widgets
+WIDGET_CSS = """
+<style>
+/* FIDS departures board */
+.fids {background:#0c111d; border-radius:20px; padding:14px 16px 10px 16px; margin-bottom:16px;
+  box-shadow:0 10px 30px rgba(12,17,29,.25); border:1px solid #1f2937;}
+.fids .hd {display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
+.fids .ti {color:#fff; font-weight:800; font-size:.9rem; letter-spacing:.3px; display:flex; gap:8px; align-items:center;}
+.fids .ti span {background:#12924f; border-radius:8px; padding:2px 7px; font-size:.75rem;}
+.fids .clk {font-family:ui-monospace,Menlo,monospace; color:#fdb022; font-size:.95rem; font-weight:700;}
+.fids table {width:100%; border-collapse:separate; border-spacing:0 4px;}
+.fids th {color:#667085; font-size:.62rem; letter-spacing:1px; text-transform:uppercase; text-align:left; font-weight:700; padding:0 8px;}
+.fids td {background:#161b26; color:#f2f4f7; font-family:ui-monospace,Menlo,monospace; font-size:.84rem; padding:7px 8px; font-weight:600;}
+.fids td:first-child {border-radius:10px 0 0 10px; color:#fdb022;} .fids td:last-child {border-radius:0 10px 10px 0;}
+.fids .st {font-family:'Plus Jakarta Sans',sans-serif; font-size:.68rem; font-weight:800; padding:3px 9px; border-radius:999px; letter-spacing:.4px;}
+.fids .ok {background:rgba(18,146,79,.2); color:#4ade80;} .fids .warn {background:rgba(253,176,34,.18); color:#fdb022;}
+.fids .closed {background:rgba(240,68,56,.18); color:#f97066;} .fids .early {background:rgba(46,144,250,.18); color:#84caff;}
+.fids .pulse {display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:5px;
+  animation:pl 1.4s infinite;}
+@keyframes pl {0%{opacity:1} 50%{opacity:.25} 100%{opacity:1}}
+
+/* pipeline trace */
+.trace {display:flex; align-items:stretch; gap:0; background:#fff; border:1px solid var(--line); border-radius:14px;
+  overflow:hidden; margin:2px 0 12px 0; font-size:.72rem;}
+.trace .s {flex:1; padding:7px 10px; border-right:1px solid var(--line); position:relative;}
+.trace .s:last-child {border-right:none;}
+.trace .s b {display:block; color:var(--ink); font-size:.74rem;} .trace .s span {color:var(--muted);}
+.trace .s.ok b:before {content:"● "; color:var(--g6);} .trace .s.warn b:before {content:"● "; color:#dc6803;}
+.trace .s.bad b:before {content:"● "; color:#d92d20;}
+.conf {display:flex; align-items:center; gap:8px; font-size:.72rem; color:var(--muted); margin:-4px 0 10px 2px;}
+.conf .b {flex:0 0 120px; height:6px; background:#f2f4f7; border-radius:99px; overflow:hidden;}
+.conf .b div {height:100%; background:linear-gradient(90deg,#22a75f,#12924f);}
+
+/* checklist progress */
+.ck-hd {display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;}
+.ck-hd .t {font-size:.72rem; font-weight:800; letter-spacing:.7px; text-transform:uppercase; color:#344054;}
+.ck-done {background:var(--g1); border:1px solid var(--g2); color:var(--g7); border-radius:12px; padding:8px 12px;
+  font-weight:700; font-size:.82rem; margin-top:6px;}
+
+/* EBT receipt */
+.ebt {background:#fff; border:1px solid var(--line); border-radius:18px; padding:16px 18px; margin-bottom:12px;
+  box-shadow:0 2px 10px rgba(16,24,40,.05); position:relative;}
+.ebt .hd {display:flex; justify-content:space-between; align-items:center;}
+.ebt .no {font-family:ui-monospace,monospace; font-size:.72rem; color:var(--muted);}
+.ebt .amt {font-size:2rem; font-weight:800; color:var(--g7); margin:6px 0 2px 0; letter-spacing:-.5px;}
+.ebt .r {display:flex; justify-content:space-between; font-size:.8rem; padding:5px 0; border-bottom:1px dashed var(--line); color:#475467;}
+.ebt .r b {color:var(--ink);}
+.ebt .bc {height:34px; margin-top:12px; border-radius:6px;
+  background:repeating-linear-gradient(90deg,#101828 0 2px,#fff 2px 4px,#101828 4px 5px,#fff 5px 8px,#101828 8px 11px,#fff 11px 12px);}
+
+/* kanban */
+.kb-col {background:#f9fafb; border:1px solid var(--line); border-radius:18px; padding:12px; min-height:220px;}
+.kb-h {display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:.85rem; color:var(--ink); margin-bottom:10px;}
+.kb-h span {background:#fff; border:1px solid var(--line); border-radius:999px; padding:1px 9px; font-size:.72rem;}
+.kb-card {background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:6px;
+  box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.kb-card .id {font-family:ui-monospace,monospace; font-size:.7rem; color:var(--muted);}
+.kb-card .q {font-weight:700; font-size:.86rem; color:var(--ink); margin:4px 0;}
+.kb-card .m {display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;}
+.kb-tag {font-size:.64rem; font-weight:800; border-radius:999px; padding:2px 8px; background:#f2f4f7; color:#475467;}
+.kb-tag.conflict {background:#fef3f2; color:#b42318;} .kb-tag.not_in_documents {background:#fffaeb; color:#b54708;}
+.kb-tag.exception {background:#f4f3ff; color:#5925dc;} .kb-tag.uncertain {background:#f0f9ff; color:#026aa2;}
+.kb-empty {text-align:center; color:#98a2b3; font-size:.78rem; padding:30px 0;}
+</style>
+"""
+
+LVL_TXT = {"ok": "CHECK-IN OPEN", "warn": "CLOSING", "closed": "CLOSED", "early": "OPENS SOON"}
+
+
+def fids(rows, now) -> str:
+    """rows: list of (flight, level). Dark airport departures board."""
+    body = ""
+    for f, lvl in rows:
+        pulse = '<i class="pulse"></i>' if lvl in ("ok", "warn") else ""
+        body += (f"<tr><td>{html.escape(f.flight_no)}</td><td>{html.escape(f.destination)}</td><td>{f.std:%H:%M}</td>"
+                 f"<td>{html.escape(f.counter)}</td><td>{html.escape(f.gate)}</td><td>{f.counter_closes:%H:%M}</td>"
+                 f'<td><span class="st {lvl}">{pulse}{LVL_TXT[lvl]}</span></td></tr>')
+    return (f'<div class="fids"><div class="hd"><div class="ti"><span>DEL</span>Departures · Check-in status</div>'
+            f'<div class="clk">{now:%H:%M}</div></div><table><tr><th>Flight</th><th>To</th><th>STD</th><th>Counter</th>'
+            f'<th>Gate</th><th>Closes</th><th>Status</th></tr>{body}</table></div>')
+
+
+def trace(steps) -> str:
+    """steps: list of (state ok|warn|bad, title, detail)."""
+    return '<div class="trace">' + "".join(
+        f'<div class="s {s}"><b>{html.escape(t)}</b><span>{html.escape(d)}</span></div>' for s, t, d in steps) + "</div>"
+
+
+def confidence(pct: float, label: str) -> str:
+    return (f'<div class="conf"><span>Grounding</span><div class="b"><div style="width:{max(4, min(100, pct)):.0f}%"></div></div>'
+            f'<b style="color:#101828">{pct:.0f}%</b><span>· {html.escape(label)}</span></div>')
+
+
+def receipt(pnr, flight_no, kg, rate, total, allowance, weight) -> str:
+    return (f'<div class="ebt"><div class="hd"><b style="font-size:.92rem">Excess Baggage Ticket</b>'
+            f'<span class="no">EBT-{html.escape(pnr)}-{html.escape(flight_no.replace("-", ""))}</span></div>'
+            f'<div class="amt">Rs. {total:,}</div><div class="ca-muted" style="margin-bottom:8px">To collect at counter · computed by system, not AI</div>'
+            f'<div class="r"><span>Free allowance</span><b>{allowance} kg</b></div>'
+            f'<div class="r"><span>Bags presented</span><b>{weight:g} kg</b></div>'
+            f'<div class="r"><span>Excess</span><b>{kg:g} kg × Rs. {rate}</b></div>'
+            f'<div class="r" style="border:none"><span>Policy</span><b>SB Baggage Policy §3</b></div><div class="bc"></div></div>')
