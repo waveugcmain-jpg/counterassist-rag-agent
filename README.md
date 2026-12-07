@@ -51,7 +51,7 @@ copy .env.example .env      # then open .env and paste ONE API key, set LLM_PROV
 python kb_builder/make_synthetic_kb.py   # 1. create the 9 synthetic PDFs in kb/
 python ingest.py                         # 2. chunk + embed into chroma_db/ (first run downloads ~70 MB model)
 python calibrate.py                      # 3. (optional) check retrieval scores / threshold, no API key needed
-python agent.py "What is the Flexi baggage allowance?"   # 4. CLI smoke test
+python agent.py "What is the Economy Flex baggage allowance?"   # 4. CLI smoke test
 streamlit run app.py                     # 5. open http://localhost:8501
 python eval/run_eval.py                  # 6. run the 21-case test set, writes docs/test_results.md
 ```

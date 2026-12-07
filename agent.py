@@ -436,10 +436,10 @@ class CounterAgent:
         self.history.clear()
 
 
-if __name__ == "__main__":  # quick CLI:  python agent.py "What is the Flexi baggage allowance?"
+if __name__ == "__main__":  # quick CLI:  python agent.py "What is the Economy Flex baggage allowance?"
     import sys
 
     agent = CounterAgent()
-    q = " ".join(sys.argv[1:]) or "What is the free checked baggage allowance on a Flexi fare?"
+    q = " ".join(sys.argv[1:]) or "What is the free checked baggage allowance on an Economy Flex fare?"
     r = agent.ask(q)
     print(f"[{r.kind}] {r.text}\n\ncitations: {r.citations}\nticket: {r.ticket}\nnotes: {r.notes}")

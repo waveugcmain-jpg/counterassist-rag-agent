@@ -107,7 +107,7 @@ with st.sidebar:
     st.markdown("**Scope:** baggage · pets · special assistance · ID rules · check-in SOPs")
     st.markdown("**Try:**")
     examples = [
-        "What is the free checked baggage allowance on a Flexi fare?",
+        "What is the free checked baggage allowance on an Economy Flex fare?",
         "Passenger has a 140 Wh power bank. Can they carry it?",
         "Can a blind passenger keep her guide dog in the cabin?",
         "Is a college student ID card accepted at check-in?",
@@ -251,7 +251,7 @@ with tab_kb:
                     "Version / date": (_grab(r"(Rev \d+|Version [\d.]+)") + " · " + _grab(r"Effective ([0-9]{1,2} \w+ \d{4})")),
                     "Synthetic?": "Yes (labelled on every page)"})
     st.dataframe(inv, use_container_width=True, hide_index=True)
-    with st.expander("KB plan: contents of each document, planted conflicts and gaps"):
+    with st.expander("KB plan: contents of each document, policy alignment and gaps"):
         st.markdown(_read("docs/kb_plan.md"))
     st.subheader("Source PDFs")
     for pdf in sorted(config.KB_DIR.glob("*.pdf")):

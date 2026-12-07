@@ -6,7 +6,7 @@ Every document is fictional and written for an academic project.
   structure of real Civil Aviation Requirements. They are NOT official text and the
   numbers must not be used for real operations.
 
-Conflicts between documents are planted ON PURPOSE so the agent's conflict handling
+Airline policies are aligned with DGCA/BCAS (no planted conflicts); airline values modelled on Air India. Conflict handling
 can be tested (see docs/kb_plan.md).
 
 Run:  python kb_builder/make_synthetic_kb.py
@@ -204,15 +204,16 @@ DOCS = [
         "banner": AIR_BANNER,
         "sections": [
             ("1 Fare Families and Free Allowance", [
-                "SkyBharat Airways offers four domestic fare families. The free checked baggage allowance depends on the fare family shown on the boarding pass.",
-                "- Zero Bag fare: no checked baggage; cabin baggage only.",
-                "- Saver fare: 15 kg checked baggage, 1 piece.",
-                "- Flexi fare: 20 kg checked baggage, up to 2 pieces.",
-                "- SkyMax (business) fare: 30 kg checked baggage, up to 2 pieces.",
+                "SkyBharat Airways offers five domestic fare families (modelled on Air India's published domestic allowances). The free checked baggage allowance depends on the fare family shown on the boarding pass.",
+                "- Economy Value fare: 15 kg checked baggage.",
+                "- Economy Classic fare: 15 kg checked baggage.",
+                "- Economy Flex fare: 25 kg checked baggage.",
+                "- Business Classic fare: 25 kg checked baggage.",
+                "- Business Flex fare: 35 kg checked baggage.",
                 "Allowances cannot be pooled between passengers on different PNRs. Passengers on the same PNR may pool allowance at the counter.",
             ]),
             ("2 Cabin Baggage", [
-                "One cabin bag up to 7 kg and within 115 cm total dimensions, plus one personal article up to 3 kg. SkyMax passengers may carry two cabin "
+                "One cabin bag up to 7 kg and within 115 cm total dimensions, plus one personal article up to 3 kg. Business passengers may carry two cabin "
                 "bags of up to 7 kg each.",
             ]),
             ("3 Excess Baggage Charges", [
@@ -231,9 +232,10 @@ DOCS = [
                 "Infants have no checked baggage allowance, but one stroller or pram and one car seat are carried free of charge. Wheelchairs and mobility "
                 "aids are carried free and are not counted in the allowance.",
             ]),
-            ("6 Power Banks and Lithium Batteries (SkyBharat rule)", [
-                "SkyBharat Airways accepts power banks up to 100 Wh only, maximum 2 per passenger, in cabin baggage. Power banks above 100 Wh are NOT "
-                "accepted on SkyBharat flights, even with approval. Power banks are never accepted in checked baggage.",
+            ("6 Power Banks and Lithium Batteries", [
+                "SkyBharat Airways follows the DGCA rule: power banks up to 100 Wh are permitted without approval; above 100 Wh and up to 160 Wh are "
+                "permitted with airline approval, maximum 2 per passenger; above 160 Wh are forbidden. Power banks are carried in cabin baggage only, "
+                "never in checked baggage.",
             ]),
             ("7 Liability", [
                 "SkyBharat is not liable for fragile items, cash, jewellery, electronics or documents placed in checked baggage. Such items should be carried in the cabin.",
@@ -251,9 +253,10 @@ DOCS = [
                 "SkyBharat Airways accepts domestic dogs and cats only, at least 12 weeks old. Birds, rabbits, reptiles and other animals are not accepted "
                 "as pets. Pregnant animals are not accepted. Animals must not be sedated.",
             ]),
-            ("2 Carriage in the Hold Only", [
-                "All animals are carried only in the pressurised, temperature-controlled cargo hold as checked pets (AVIH). No animals are carried in the "
-                "passenger cabin. This includes service dogs and emotional support animals, which are also carried in the hold.",
+            ("2 Cabin or Hold", [
+                "A pet may travel in the passenger cabin if the pet and its carrier together weigh 10 kg or less. Heavier pets are carried in the "
+                "pressurised, temperature-controlled hold as checked pets (AVIH). Emotional support animals are not accepted.",
+                "Certified guide dogs and assistance dogs accompanying a passenger with disability are carried in the cabin free of charge, as required by DGCA.",
             ]),
             ("3 Booking Rules", [
                 "Pet travel must be booked through the SkyBharat call centre at least 48 hours before departure. A maximum of 2 pets are accepted per flight. "
@@ -261,9 +264,9 @@ DOCS = [
             ]),
             ("4 Weight Limits and Charges", [
                 "The combined weight of the pet and its container must not exceed 32 kg. Heavier animals must be sent through SkyBharat Cargo.",
-                "- Up to 10 kg (pet + container): Rs. 4,000 per sector.",
-                "- 10.1 kg to 20 kg: Rs. 6,500 per sector.",
-                "- 20.1 kg to 32 kg: Rs. 9,000 per sector.",
+                "- In cabin, up to 10 kg (pet + carrier): Rs. 7,500 per sector.",
+                "- In hold, 10.1 kg to 32 kg (pet + container): Rs. 16,000 per sector.",
+                "- Guide dogs and assistance dogs: free of charge.",
                 "The pet charge is separate from and in addition to the passenger's baggage allowance.",
             ]),
             ("5 Documents Required", [
@@ -300,12 +303,12 @@ DOCS = [
                 "airport are served subject to availability.",
             ]),
             ("2 Stretcher Passengers (STCR)", [
-                "Stretcher passengers must be booked through the SkyBharat Medical Desk at least 72 hours before departure, with a completed MEDIF signed "
+                "Stretcher passengers must be booked through the SkyBharat Medical Desk at least 48 hours before departure, with a completed MEDIF signed "
                 "by the treating doctor. A medical escort must travel with the passenger. The stretcher fare is quoted only by the Medical Desk; counter "
                 "staff must not quote a stretcher fare.",
             ]),
             ("3 Medical Oxygen", [
-                "Medical oxygen is supplied by SkyBharat on request made at least 72 hours before departure, with a MEDIF. Passengers may not bring their "
+                "Medical oxygen is supplied by SkyBharat on request made at least 48 hours before departure, with a MEDIF. Passengers may not bring their "
                 "own oxygen cylinders. Approved portable oxygen concentrators (POC) are allowed with batteries for 150% of the flight time.",
             ]),
             ("4 Expectant Mothers", [
@@ -342,8 +345,9 @@ DOCS = [
             ]),
             ("2 Identity Verification at the Counter", [
                 "Verify one original photo ID for each passenger aged 12 years and above. SkyBharat counters accept only the following IDs:",
-                "- Passport, Voter ID, Aadhaar (physical card or in DigiLocker), PAN card, Driving Licence, Government or PSU service ID.",
-                "Student ID cards are NOT accepted at SkyBharat counters. Photocopies and screenshots are not accepted.",
+                "- All photo IDs listed in the BCAS identity advisory, including Passport, Voter ID, Aadhaar (physical card or in DigiLocker), PAN card, "
+                "Driving Licence, Government or PSU service ID, and student photo ID from a recognised school, college or university.",
+                "Photocopies and screenshots are not accepted.",
                 "Name check: a spelling difference of up to 2 characters may be accepted only with duty supervisor approval. Any other name difference "
                 "(for example a changed surname) must be referred to the Security and ID Desk.",
             ]),
